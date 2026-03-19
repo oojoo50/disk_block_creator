@@ -9,6 +9,8 @@ export interface BlockStyle {
   effectStep: boolean;
   effectLighting: boolean;
   effectRoundCorner: boolean;
+  /** 모서리 라운드 강도 (0~15, effectRoundCorner가 true일 때 적용) */
+  cornerRoundAmount: number;
   effectDropShadow: boolean;
   woodTexture: WoodTextureType;
   /** 마진 (px): 블록 바깥쪽 여백 */
@@ -38,6 +40,7 @@ export const DEFAULT_BLOCK_STYLE: BlockStyle = {
   effectStep: false,
   effectLighting: false,
   effectRoundCorner: false,
+  cornerRoundAmount: 2,
   effectDropShadow: false,
   woodTexture: "none",
   margin: 0,

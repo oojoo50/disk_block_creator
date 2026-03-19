@@ -110,13 +110,13 @@ export function DiskCanvas({
         });
       })}
 
-      {/* 링·섹터 경계선 (블록 위에 그려서 보이게) */}
+      {/* 링·섹터 경계선 (블록 위에 그려서 보이게) - 실선 */}
       <g stroke={BOUNDARY_STROKE} strokeWidth={BOUNDARY_STROKE_WIDTH} fill="none">
         {/* 기준 원 (시작 반지름) */}
-        <circle r={startRadius} strokeDasharray="4 4" />
+        <circle r={startRadius} />
         {/* 링 원 */}
         {ringRadii.map((r, i) => (
-          <circle key={`ring-${i}`} r={r} strokeDasharray="2 2" />
+          <circle key={`ring-${i}`} r={r} />
         ))}
         {/* 섹터 방사선 */}
         {Array.from({ length: sectorCount }, (_, i) => {

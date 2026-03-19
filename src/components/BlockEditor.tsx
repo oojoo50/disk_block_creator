@@ -35,6 +35,7 @@ export function BlockEditor({
     ...blockStyle,
     effectLighting: blockStyle.effectLighting ?? false,
     effectRoundCorner: blockStyle.effectRoundCorner ?? false,
+    cornerRoundAmount: blockStyle.cornerRoundAmount ?? 2,
     effectDropShadow: blockStyle.effectDropShadow ?? false,
     margin: blockStyle.margin ?? 0,
     padding: blockStyle.padding ?? 0,
@@ -156,10 +157,36 @@ export function BlockEditor({
   }, [blockId, pathD, style.effectGlow, style.effectDropShadow, style.margin]);
 
   const rgb = parseRgb(style.color);
+  const rgbMargin = parseRgb(style.marginColor ?? "#e8e8e8");
+  const rgbPadding = parseRgb(style.paddingColor ?? "#e0e0e0");
+
+  const handleMarginColorRgb = useCallback(
+    (r: number, g: number, b: number) => {
+      const hex =
+        "#" +
+        [r, g, b]
+          .map((x) => Math.max(0, Math.min(255, Math.round(x))).toString(16).padStart(2, "0"))
+          .join("");
+      setStyle((s) => ({ ...s, marginColor: hex }));
+    },
+    []
+  );
+
+  const handlePaddingColorRgb = useCallback(
+    (r: number, g: number, b: number) => {
+      const hex =
+        "#" +
+        [r, g, b]
+          .map((x) => Math.max(0, Math.min(255, Math.round(x))).toString(16).padStart(2, "0"))
+          .join("");
+      setStyle((s) => ({ ...s, paddingColor: hex }));
+    },
+    []
+  );
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-      <div className="max-h-[90vh] w-full max-w-xl overflow-auto rounded-xl bg-white p-6 shadow-2xl dark:bg-gray-900">
+      <div className="max-h-[90vh] w-full max-w-2xl overflow-auto rounded-xl bg-white p-6 shadow-2xl dark:bg-gray-900">
         <div className="mb-4 flex items-center justify-between">
           <h2 className="text-xl font-bold">블록 편집 (링 {blockId.ringIndex + 1}, 섹터 {blockId.sectorIndex + 1})</h2>
           <button
@@ -191,64 +218,72 @@ export function BlockEditor({
         {/* 색상 */}
         <div className="mb-4">
           <label className="mb-2 block font-medium">색상</label>
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="flex flex-wrap items-center gap-4">
             <input
               type="color"
               value={style.color}
               onChange={(e) => handleColorChange(e.target.value)}
               className="h-10 w-14 cursor-pointer rounded border"
             />
-            <input
-              type="text"
-              value={style.color}
-              onChange={(e) => handleColorChange(e.target.value)}
-              className="w-24 rounded border px-2 py-1 font-mono text-sm"
-              placeholder="#000000"
-            />
-            <div className="flex items-center gap-2 text-sm">
-              <span className="text-gray-600">RGB</span>
-              <input
-                type="number"
-                min={0}
-                max={255}
-                value={rgb.r}
-                onChange={(e) =>
-                  handleRgbChange(
-                    parseInt(e.target.value) || 0,
-                    rgb.g,
-                    rgb.b
-                  )
-                }
-                className="w-14 rounded border px-1 py-0.5"
-              />
-              <input
-                type="number"
-                min={0}
-                max={255}
-                value={rgb.g}
-                onChange={(e) =>
-                  handleRgbChange(
-                    rgb.r,
-                    parseInt(e.target.value) || 0,
-                    rgb.b
-                  )
-                }
-                className="w-14 rounded border px-1 py-0.5"
-              />
-              <input
-                type="number"
-                min={0}
-                max={255}
-                value={rgb.b}
-                onChange={(e) =>
-                  handleRgbChange(
-                    rgb.r,
-                    rgb.g,
-                    parseInt(e.target.value) || 0
-                  )
-                }
-                className="w-14 rounded border px-1 py-0.5"
-              />
+            <div className="space-y-1.5">
+              <div className="flex items-center gap-2">
+                <span className="text-xs text-gray-500 w-12">코드</span>
+                <input
+                  type="text"
+                  value={style.color}
+                  onChange={(e) => handleColorChange(e.target.value)}
+                  className="w-24 rounded border px-2 py-1 font-mono text-sm"
+                  placeholder="#000000"
+                />
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="text-xs text-gray-500 w-12">RGB</span>
+                <input
+                  type="number"
+                  min={0}
+                  max={255}
+                  value={rgb.r}
+                  onChange={(e) =>
+                    handleRgbChange(
+                      parseInt(e.target.value) || 0,
+                      rgb.g,
+                      rgb.b
+                    )
+                  }
+                  className="w-14 rounded border px-1 py-0.5"
+                />
+                <input
+                  type="number"
+                  min={0}
+                  max={255}
+                  value={rgb.g}
+                  onChange={(e) =>
+                    handleRgbChange(
+                      rgb.r,
+                      parseInt(e.target.value) || 0,
+                      rgb.b
+                    )
+                  }
+                  className="w-14 rounded border px-1 py-0.5"
+                />
+                <input
+                  type="number"
+                  min={0}
+                  max={255}
+                  value={rgb.b}
+                  onChange={(e) =>
+                    handleRgbChange(
+                      rgb.r,
+                      rgb.g,
+                      parseInt(e.target.value) || 0
+                    )
+                  }
+                  className="w-14 rounded border px-1 py-0.5"
+                />
+                <span className="text-xs text-gray-500 font-mono">
+                  ({rgb.r}, {rgb.g}, {rgb.b})
+                </span>
+              </div>
             </div>
           </div>
         </div>
@@ -277,16 +312,52 @@ export function BlockEditor({
               />
               <span>입체 (베벨)</span>
             </label>
-            <label className="flex cursor-pointer items-center gap-2">
-              <input
-                type="checkbox"
-                checked={style.effectRoundCorner ?? false}
-                onChange={(e) =>
-                  setStyle((s) => ({ ...s, effectRoundCorner: e.target.checked }))
-                }
-              />
-              <span>모서리 라운드</span>
-            </label>
+            <div className="flex flex-col gap-1.5 sm:col-span-2">
+              <label className="flex cursor-pointer items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={style.effectRoundCorner ?? false}
+                  onChange={(e) =>
+                    setStyle((s) => ({ ...s, effectRoundCorner: e.target.checked }))
+                  }
+                />
+                <span>모서리 라운드</span>
+              </label>
+              {style.effectRoundCorner && (
+                <div className="ml-6 flex items-center gap-2">
+                  <input
+                    type="range"
+                    min={1}
+                    max={15}
+                    value={Math.min(15, Math.max(1, style.cornerRoundAmount ?? 2))}
+                    onChange={(e) =>
+                      setStyle((s) => ({
+                        ...s,
+                        cornerRoundAmount: Number(e.target.value),
+                      }))
+                    }
+                    className="flex-1 max-w-32"
+                  />
+                  <input
+                    type="number"
+                    min={1}
+                    max={15}
+                    value={Math.min(15, Math.max(1, style.cornerRoundAmount ?? 2))}
+                    onChange={(e) =>
+                      setStyle((s) => ({
+                        ...s,
+                        cornerRoundAmount: Math.min(
+                          15,
+                          Math.max(1, Number(e.target.value))
+                        ),
+                      }))
+                    }
+                    className="w-12 rounded border px-1 py-0.5 text-right text-sm"
+                  />
+                  <span className="text-xs text-gray-500">(1~15)</span>
+                </div>
+              )}
+            </div>
             <label className="flex cursor-pointer items-center gap-2">
               <input
                 type="checkbox"
@@ -351,16 +422,78 @@ export function BlockEditor({
                   />
                 </div>
                 {(style.margin ?? 0) > 0 && (
-                  <div className="mt-1 flex items-center gap-2">
-                    <input
-                      type="color"
-                      value={style.marginColor ?? "#e8e8e8"}
-                      onChange={(e) =>
-                        setStyle((s) => ({ ...s, marginColor: e.target.value }))
-                      }
-                      className="h-6 w-10 cursor-pointer rounded border"
-                    />
-                    <span className="text-xs text-gray-500">마진 색</span>
+                  <div className="mt-2 space-y-1.5">
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="color"
+                        value={style.marginColor ?? "#e8e8e8"}
+                        onChange={(e) =>
+                          setStyle((s) => ({ ...s, marginColor: e.target.value }))
+                        }
+                        className="h-8 w-10 cursor-pointer rounded border"
+                      />
+                      <div className="space-y-1">
+                        <div className="flex items-center gap-2">
+                          <span className="text-xs text-gray-500 w-10">코드</span>
+                          <input
+                            type="text"
+                            value={style.marginColor ?? "#e8e8e8"}
+                            onChange={(e) =>
+                              setStyle((s) => ({ ...s, marginColor: e.target.value }))
+                            }
+                            className="w-20 rounded border px-1.5 py-0.5 font-mono text-xs"
+                          />
+                        </div>
+                        <div className="flex items-center gap-1">
+                          <span className="text-xs text-gray-500 w-10">RGB</span>
+                          <input
+                            type="number"
+                            min={0}
+                            max={255}
+                            value={rgbMargin.r}
+                            onChange={(e) =>
+                              handleMarginColorRgb(
+                                parseInt(e.target.value) || 0,
+                                rgbMargin.g,
+                                rgbMargin.b
+                              )
+                            }
+                            className="w-10 rounded border px-1 py-0.5 text-xs"
+                          />
+                          <input
+                            type="number"
+                            min={0}
+                            max={255}
+                            value={rgbMargin.g}
+                            onChange={(e) =>
+                              handleMarginColorRgb(
+                                rgbMargin.r,
+                                parseInt(e.target.value) || 0,
+                                rgbMargin.b
+                              )
+                            }
+                            className="w-10 rounded border px-1 py-0.5 text-xs"
+                          />
+                          <input
+                            type="number"
+                            min={0}
+                            max={255}
+                            value={rgbMargin.b}
+                            onChange={(e) =>
+                              handleMarginColorRgb(
+                                rgbMargin.r,
+                                rgbMargin.g,
+                                parseInt(e.target.value) || 0
+                              )
+                            }
+                            className="w-10 rounded border px-1 py-0.5 text-xs"
+                          />
+                          <span className="text-xs text-gray-500 font-mono">
+                            ({rgbMargin.r},{rgbMargin.g},{rgbMargin.b})
+                          </span>
+                        </div>
+                      </div>
+                    </div>
                   </div>
                 )}
               </div>
@@ -392,16 +525,78 @@ export function BlockEditor({
                   />
                 </div>
                 {(style.padding ?? 0) > 0 && (
-                  <div className="mt-1 flex items-center gap-2">
-                    <input
-                      type="color"
-                      value={style.paddingColor ?? "#e0e0e0"}
-                      onChange={(e) =>
-                        setStyle((s) => ({ ...s, paddingColor: e.target.value }))
-                      }
-                      className="h-6 w-10 cursor-pointer rounded border"
-                    />
-                    <span className="text-xs text-gray-500">패딩 색</span>
+                  <div className="mt-2 space-y-1.5">
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="color"
+                        value={style.paddingColor ?? "#e0e0e0"}
+                        onChange={(e) =>
+                          setStyle((s) => ({ ...s, paddingColor: e.target.value }))
+                        }
+                        className="h-8 w-10 cursor-pointer rounded border"
+                      />
+                      <div className="space-y-1">
+                        <div className="flex items-center gap-2">
+                          <span className="text-xs text-gray-500 w-10">코드</span>
+                          <input
+                            type="text"
+                            value={style.paddingColor ?? "#e0e0e0"}
+                            onChange={(e) =>
+                              setStyle((s) => ({ ...s, paddingColor: e.target.value }))
+                            }
+                            className="w-20 rounded border px-1.5 py-0.5 font-mono text-xs"
+                          />
+                        </div>
+                        <div className="flex items-center gap-1">
+                          <span className="text-xs text-gray-500 w-10">RGB</span>
+                          <input
+                            type="number"
+                            min={0}
+                            max={255}
+                            value={rgbPadding.r}
+                            onChange={(e) =>
+                              handlePaddingColorRgb(
+                                parseInt(e.target.value) || 0,
+                                rgbPadding.g,
+                                rgbPadding.b
+                              )
+                            }
+                            className="w-10 rounded border px-1 py-0.5 text-xs"
+                          />
+                          <input
+                            type="number"
+                            min={0}
+                            max={255}
+                            value={rgbPadding.g}
+                            onChange={(e) =>
+                              handlePaddingColorRgb(
+                                rgbPadding.r,
+                                parseInt(e.target.value) || 0,
+                                rgbPadding.b
+                              )
+                            }
+                            className="w-10 rounded border px-1 py-0.5 text-xs"
+                          />
+                          <input
+                            type="number"
+                            min={0}
+                            max={255}
+                            value={rgbPadding.b}
+                            onChange={(e) =>
+                              handlePaddingColorRgb(
+                                rgbPadding.r,
+                                rgbPadding.g,
+                                parseInt(e.target.value) || 0
+                              )
+                            }
+                            className="w-10 rounded border px-1 py-0.5 text-xs"
+                          />
+                          <span className="text-xs text-gray-500 font-mono">
+                            ({rgbPadding.r},{rgbPadding.g},{rgbPadding.b})
+                          </span>
+                        </div>
+                      </div>
+                    </div>
                   </div>
                 )}
               </div>

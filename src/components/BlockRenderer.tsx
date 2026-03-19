@@ -18,6 +18,7 @@ const defaultStyle: BlockStyle = {
   effectStep: false,
   effectLighting: false,
   effectRoundCorner: false,
+  cornerRoundAmount: 2,
   effectDropShadow: false,
   woodTexture: "none",
   margin: 0,
@@ -35,6 +36,7 @@ function mergeStyle(s: BlockStyle | null | undefined): BlockStyle {
     ...s,
     effectLighting: s.effectLighting ?? false,
     effectRoundCorner: s.effectRoundCorner ?? false,
+    cornerRoundAmount: Math.min(15, Math.max(0, s.cornerRoundAmount ?? 2)),
     effectDropShadow: s.effectDropShadow ?? false,
     margin: Math.min(MARGIN_PADDING_MAX, Math.max(0, s.margin ?? 0)),
     padding: Math.min(MARGIN_PADDING_MAX, Math.max(0, s.padding ?? 0)),
@@ -129,11 +131,15 @@ export function BlockRenderer({
     </>
   );
 
+  const cornerRoundR = s.effectRoundCorner && (s.cornerRoundAmount ?? 0) > 0
+    ? Math.min(15, Math.max(1, Math.round(s.cornerRoundAmount ?? 2)))
+    : 0;
+
   const content = (
     <g
       filter={
-        s.effectRoundCorner
-          ? "url(#blockRoundCorner)"
+        cornerRoundR > 0
+          ? `url(#blockRoundCorner${cornerRoundR})`
           : undefined
       }
       onClick={onClick}
@@ -276,13 +282,28 @@ function DropShadowFilterDefs() {
   );
 }
 
-/** 이미지 분석: 모서리 라운드 - erode/dilate로 모서리 부드럽게 */
+/** 모서리 라운드 - radius 1~15 설정 가능 */
+const CORNER_ROUND_MAX = 15;
 function RoundCornerFilterDefs() {
   return (
-    <filter id="blockRoundCorner" x="-5%" y="-5%" width="110%" height="110%">
-      <feMorphology in="SourceGraphic" operator="erode" radius="1.2" result="eroded" />
-      <feMorphology in="eroded" operator="dilate" radius="1.2" result="rounded" />
-    </filter>
+    <>
+      {Array.from({ length: CORNER_ROUND_MAX }, (_, i) => {
+        const r = i + 1;
+        return (
+          <filter
+            key={r}
+            id={`blockRoundCorner${r}`}
+            x="-10%"
+            y="-10%"
+            width="120%"
+            height="120%"
+          >
+            <feMorphology in="SourceGraphic" operator="erode" radius={r} result="eroded" />
+            <feMorphology in="eroded" operator="dilate" radius={r} result="rounded" />
+          </filter>
+        );
+      })}
+    </>
   );
 }
 
