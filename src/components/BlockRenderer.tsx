@@ -62,6 +62,17 @@ export function BlockRenderer({
   const contentFilter = paddingR > 0 ? `url(#blockErode${paddingR})` : undefined;
   const overlayFilter = contentFilter;
 
+  const cornerRoundR = s.effectRoundCorner && (s.cornerRoundAmount ?? 0) > 0
+    ? Math.min(15, Math.max(1, Math.round(s.cornerRoundAmount ?? 2)))
+    : 0;
+
+  const strokeRound = cornerRoundR > 0 ? cornerRoundR * 2 : 0;
+  const strokeRoundStyle = {
+    strokeWidth: strokeRound,
+    strokeLinejoin: "round" as const,
+    strokeLinecap: "round" as const,
+  };
+
   const pathContent = (
     <>
       {/* 드롭 쉐도우 (맨 아래) */}
@@ -79,6 +90,8 @@ export function BlockRenderer({
         <path
           d={pathD}
           fill={s.marginColor}
+          stroke={strokeRound > 0 ? s.marginColor : undefined}
+          {...(strokeRound > 0 ? strokeRoundStyle : {})}
           filter={`url(#blockDilate${marginR})`}
           pointerEvents="none"
         />
@@ -88,14 +101,18 @@ export function BlockRenderer({
         <path
           d={pathD}
           fill={s.paddingColor}
+          stroke={strokeRound > 0 ? s.paddingColor : undefined}
+          {...(strokeRound > 0 ? strokeRoundStyle : {})}
           pointerEvents="none"
         />
       )}
-      {/* 기본 채우기 (패딩 시 축소, 글로우 시 그룹 필터) */}
+      {/* 기본 채우기 (패딩 시 축소, 글로우 시 그룹 필터, 모서리 라운드는 stroke로) */}
       <g filter={s.effectGlow ? "url(#blockGlow)" : undefined}>
         <path
           d={pathD}
           fill={getBaseFill(s)}
+          stroke={strokeRound > 0 ? getBaseFill(s) : undefined}
+          {...(strokeRound > 0 ? strokeRoundStyle : {})}
           filter={contentFilter}
           className={onClick ? "cursor-pointer hover:opacity-90 transition-opacity" : ""}
           onClick={onClick}
@@ -106,6 +123,8 @@ export function BlockRenderer({
         <path
           d={pathD}
           fill="url(#blockLightingOverlay)"
+          stroke={strokeRound > 0 ? "url(#blockLightingOverlay)" : undefined}
+          {...(strokeRound > 0 ? strokeRoundStyle : {})}
           filter={overlayFilter}
           pointerEvents="none"
         />
@@ -115,6 +134,8 @@ export function BlockRenderer({
         <path
           d={pathD}
           fill="url(#block3dOverlay)"
+          stroke={strokeRound > 0 ? "url(#block3dOverlay)" : undefined}
+          {...(strokeRound > 0 ? strokeRoundStyle : {})}
           filter={overlayFilter}
           pointerEvents="none"
         />
@@ -124,6 +145,8 @@ export function BlockRenderer({
         <path
           d={pathD}
           fill="url(#blockStepOverlay)"
+          stroke={strokeRound > 0 ? "url(#blockStepOverlay)" : undefined}
+          {...(strokeRound > 0 ? strokeRoundStyle : {})}
           filter={overlayFilter}
           pointerEvents="none"
         />
@@ -131,20 +154,8 @@ export function BlockRenderer({
     </>
   );
 
-  const cornerRoundR = s.effectRoundCorner && (s.cornerRoundAmount ?? 0) > 0
-    ? Math.min(15, Math.max(1, Math.round(s.cornerRoundAmount ?? 2)))
-    : 0;
-
   const content = (
-    <g
-      filter={
-        cornerRoundR > 0
-          ? `url(#blockRoundCorner${cornerRoundR})`
-          : undefined
-      }
-      onClick={onClick}
-      className={onClick ? "cursor-pointer" : ""}
-    >
+    <g onClick={onClick} className={onClick ? "cursor-pointer" : ""}>
       {pathContent}
     </g>
   );
@@ -176,7 +187,6 @@ BlockRenderer.Definitions = function Definitions() {
       <BlockStepDefs />
       <GlowFilterDefs />
       <DropShadowFilterDefs />
-      <RoundCornerFilterDefs />
       <MarginPaddingFilterDefs />
     </>
   );
@@ -279,31 +289,6 @@ function DropShadowFilterDefs() {
         <feMergeNode in="shadow" />
       </feMerge>
     </filter>
-  );
-}
-
-/** 모서리 라운드 - radius 1~15 설정 가능 */
-const CORNER_ROUND_MAX = 15;
-function RoundCornerFilterDefs() {
-  return (
-    <>
-      {Array.from({ length: CORNER_ROUND_MAX }, (_, i) => {
-        const r = i + 1;
-        return (
-          <filter
-            key={r}
-            id={`blockRoundCorner${r}`}
-            x="-10%"
-            y="-10%"
-            width="120%"
-            height="120%"
-          >
-            <feMorphology in="SourceGraphic" operator="erode" radius={r} result="eroded" />
-            <feMorphology in="eroded" operator="dilate" radius={r} result="rounded" />
-          </filter>
-        );
-      })}
-    </>
   );
 }
 
