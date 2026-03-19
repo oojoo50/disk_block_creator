@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useMemo, useRef, useState } from "react";
-import { sectorPath, sectorBBox } from "@/utils/geometry";
+import { cornerRoundMaxForSector, roundedSectorPath, sectorBBox, sectorPath } from "@/utils/geometry";
 import type { BlockId, BlockStyle, WoodTextureType } from "@/types/disk";
 import { BlockRenderer } from "./BlockRenderer";
 import { DEFAULT_BLOCK_STYLE } from "@/types/disk";
@@ -57,7 +57,17 @@ export function BlockEditor({
     blockId.ringIndex === 0 ? startRadius : ringRadii[blockId.ringIndex - 1] ?? startRadius;
   const startAngle = blockId.sectorIndex * sectorAngle;
   const endAngle = startAngle + sectorAngle;
-  const pathD = sectorPath(innerR, outerR, startAngle, endAngle);
+  const cornerRoundCap = useMemo(() => {
+    return cornerRoundMaxForSector(innerR, outerR, sectorAngle, 15);
+  }, [innerR, outerR, sectorAngle]);
+
+  const effectiveCornerRound = style.effectRoundCorner
+    ? Math.min(style.cornerRoundAmount ?? 2, cornerRoundCap)
+    : 0;
+
+  const pathD = style.effectRoundCorner
+    ? roundedSectorPath(innerR, outerR, startAngle, endAngle, effectiveCornerRound)
+    : sectorPath(innerR, outerR, startAngle, endAngle);
 
   const previewBox = useMemo(() => {
     const bbox = sectorBBox(innerR, outerR, startAngle, endAngle);
@@ -211,7 +221,7 @@ export function BlockEditor({
             <defs>
               <BlockRenderer.Definitions />
             </defs>
-            <BlockRenderer pathD={pathD} style={style} />
+                    <BlockRenderer pathD={pathD} style={style} />
           </svg>
         </div>
 
@@ -328,8 +338,8 @@ export function BlockEditor({
                   <input
                     type="range"
                     min={1}
-                    max={15}
-                    value={Math.min(15, Math.max(1, style.cornerRoundAmount ?? 2))}
+                    max={cornerRoundCap}
+                    value={Math.min(cornerRoundCap, Math.max(1, style.cornerRoundAmount ?? 2))}
                     onChange={(e) =>
                       setStyle((s) => ({
                         ...s,
@@ -341,20 +351,20 @@ export function BlockEditor({
                   <input
                     type="number"
                     min={1}
-                    max={15}
-                    value={Math.min(15, Math.max(1, style.cornerRoundAmount ?? 2))}
+                    max={cornerRoundCap}
+                    value={Math.min(cornerRoundCap, Math.max(1, style.cornerRoundAmount ?? 2))}
                     onChange={(e) =>
                       setStyle((s) => ({
                         ...s,
                         cornerRoundAmount: Math.min(
-                          15,
+                          cornerRoundCap,
                           Math.max(1, Number(e.target.value))
                         ),
                       }))
                     }
                     className="w-12 rounded border px-1 py-0.5 text-right text-sm"
                   />
-                  <span className="text-xs text-gray-500">(1~15)</span>
+                  <span className="text-xs text-gray-500">(1~{cornerRoundCap})</span>
                 </div>
               )}
             </div>

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useId } from "react";
+import React from "react";
 import type { BlockStyle } from "@/types/disk";
 
 interface BlockRendererProps {
@@ -55,19 +55,12 @@ export function BlockRenderer({
   onClick,
   previewSize,
 }: BlockRendererProps) {
-  const clipId = useId();
   const s = mergeStyle(style);
 
   const marginR = clampMarginPadding(s.margin);
   const paddingR = clampMarginPadding(s.padding);
   const contentFilter = paddingR > 0 ? `url(#blockErode${paddingR})` : undefined;
   const overlayFilter = contentFilter;
-
-  const cornerRoundR = s.effectRoundCorner && (s.cornerRoundAmount ?? 0) > 0
-    ? Math.min(15, Math.max(1, Math.round(s.cornerRoundAmount ?? 2)))
-    : 0;
-
-  const cornerRoundFilter = cornerRoundR > 0 ? `url(#blockRoundCorner${cornerRoundR})` : undefined;
 
   const pathContent = (
     <>
@@ -98,15 +91,8 @@ export function BlockRenderer({
           pointerEvents="none"
         />
       )}
-      {/* 콘텐츠(기본 + 오버레이)만 모서리 라운드 처리 */}
+      {/* 콘텐츠(기본 + 오버레이) */}
       <g>
-        <defs>
-          <clipPath id={clipId}>
-            <path d={pathD} />
-          </clipPath>
-        </defs>
-
-        <g clipPath={`url(#${clipId})`} filter={cornerRoundFilter}>
         {/* 기본 채우기 (패딩 시 축소, 글로우 시 그룹 필터) */}
         <g filter={s.effectGlow ? "url(#blockGlow)" : undefined}>
           <path
@@ -144,7 +130,6 @@ export function BlockRenderer({
             pointerEvents="none"
           />
         )}
-        </g>
       </g>
     </>
   );
@@ -299,10 +284,14 @@ function RoundCornerFilterDefs() {
           <filter
             key={r}
             id={`blockRoundCorner${r}`}
-            x="-15%"
-            y="-15%"
-            width="130%"
-            height="130%"
+            // viewBox/스케일에 영향을 받지 않게 user space 기준으로 동작하도록 지정합니다.
+            // morphology는 필터 영역 경계에서 잘릴 수 있어, 충분히 넓은 영역을 미리 할당합니다.
+            filterUnits="userSpaceOnUse"
+            primitiveUnits="userSpaceOnUse"
+            x="-1000"
+            y="-1000"
+            width="2000"
+            height="2000"
           >
             <feMorphology in="SourceGraphic" operator="erode" radius={r} result="eroded" />
             <feMorphology in="eroded" operator="dilate" radius={r} result="rounded" />

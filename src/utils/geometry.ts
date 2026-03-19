@@ -105,3 +105,237 @@ export function sectorBBox(
     height: maxY - minY,
   };
 }
+
+/**
+ * 섹터(환형 부채꼴)에서 `feMorphology` 기반 코너 라운드를 적용할 때
+ * 도형이 뭉개지지 않도록 "안전한 최대 반경"을 추정합니다.
+ *
+ * - 도형 두께: (outerR - innerR) / 2
+ * - 섹터 폭(반지름 기준): chord/2 ~= r * sin(sectorAngle/2)
+ *   => 최소 폭은 innerR에서 발생한다고 가정해 innerR 기반으로 캡핑합니다.
+ */
+export function cornerRoundMaxForSector(
+  innerR: number,
+  outerR: number,
+  sectorAngleDeg: number,
+  maxRound: number = 15
+): number {
+  const thickness = Math.max(0, outerR - innerR);
+  const halfThickness = thickness / 2;
+
+  const sectorAngleRad = (sectorAngleDeg * Math.PI) / 180;
+  const chordHalfInner = innerR * Math.sin(sectorAngleRad / 2);
+
+  const cap = Math.min(maxRound, halfThickness, chordHalfInner);
+  if (!Number.isFinite(cap) || cap <= 0) return 1;
+  return Math.max(1, Math.floor(cap));
+}
+
+function clamp01(v: number): number {
+  if (!Number.isFinite(v)) return 0;
+  return Math.min(1, Math.max(0, v));
+}
+
+function svgAngleDeg(x: number, y: number): number {
+  // svg: y down -> math angle uses -y
+  return (Math.atan2(-y, x) * 180) / Math.PI;
+}
+
+function filletArcACommand(opts: {
+  cx: number;
+  cy: number;
+  r: number;
+  from: { x: number; y: number };
+  to: { x: number; y: number };
+  innerR: number;
+  outerR: number;
+  startAngleDeg: number;
+  endAngleDeg: number;
+}): string {
+  const { cx, cy, r, from, to, innerR, outerR, startAngleDeg, endAngleDeg } = opts;
+  const twoPi = Math.PI * 2;
+
+  // Screen-space angles (SVG y is down). atan2 in screen-space increases clockwise.
+  const aFrom = Math.atan2(from.y - cy, from.x - cx);
+  const aTo = Math.atan2(to.y - cy, to.x - cx);
+
+  // Positive direction (sweepFlag=1) extent:
+  let deltaPos = (aTo - aFrom + twoPi) % twoPi; // [0, 2pi)
+  const deltaNeg = twoPi - deltaPos; // [0, 2pi)
+
+  const eps = 1e-6;
+  const isInsideSector = (mx: number, my: number): boolean => {
+    const mr = Math.hypot(mx, my);
+    if (mr < innerR - 0.5 - eps) return false;
+    if (mr > outerR + 0.5 + eps) return false;
+    const ang = svgAngleDeg(mx, my);
+    return angleInRange(ang, startAngleDeg, endAngleDeg);
+  };
+
+  const midPointFor = (usePositive: boolean): { mx: number; my: number; extent: number } => {
+    const extent = usePositive ? deltaPos : deltaNeg;
+    const midA = usePositive ? aFrom + extent / 2 : aFrom - extent / 2;
+    const mx = cx + r * Math.cos(midA);
+    const my = cy + r * Math.sin(midA);
+    return { mx, my, extent };
+  };
+
+  const pos = midPointFor(true);
+  const neg = midPointFor(false);
+  const posInside = isInsideSector(pos.mx, pos.my);
+  const negInside = isInsideSector(neg.mx, neg.my);
+
+  let usePositive = posInside && !negInside;
+  if (!usePositive && negInside && !posInside) usePositive = false;
+  if (posInside === negInside) {
+    // Both are inside or both outside: choose the shorter extent (minor arc).
+    usePositive = pos.extent <= neg.extent;
+  }
+
+  const extent = usePositive ? deltaPos : deltaNeg;
+  const largeArcFlag = extent > Math.PI ? 1 : 0;
+  const sweepFlag = usePositive ? 1 : 0;
+
+  return `A ${fmt(r)} ${fmt(r)} 0 ${largeArcFlag} ${sweepFlag} ${fmt(to.x)} ${fmt(to.y)}`;
+}
+
+/**
+ * 환형 부채꼴(annulus sector)에서 코너 라운드를 "필터"가 아닌 "기하학적 path"로 생성합니다.
+ *
+ * 주의:
+ * - 이 함수는 코너(outer arc <-> start radial, radial <-> inner arc 등)를 fillet(원호)로 근사합니다.
+ * - `sectorAngleDeg`가 작을수록(현재 UI 범위: 90도 이하) 시각적으로 안정적입니다.
+ */
+export function roundedSectorPath(
+  innerR: number,
+  outerR: number,
+  startAngleDeg: number,
+  endAngleDeg: number,
+  cornerRoundAmount: number
+): string {
+  const spanDeg = endAngleDeg - startAngleDeg;
+  const sectorAngleDeg = spanDeg >= 0 ? spanDeg : spanDeg + 360;
+
+  const rMax = cornerRoundMaxForSector(innerR, outerR, sectorAngleDeg, 15);
+  const r = Math.min(Math.max(0, cornerRoundAmount), rMax);
+  if (r <= 0 || !Number.isFinite(r)) return sectorPath(innerR, outerR, startAngleDeg, endAngleDeg);
+
+  const Ro = outerR;
+  const Ri = innerR;
+  if (Ro - r <= 0 || Ri + r <= 0) return sectorPath(innerR, outerR, startAngleDeg, endAngleDeg);
+
+  const outerDen = Ro - r;
+  const innerDen = Ri + r;
+
+  const deltaOut = Math.asin(clamp01(r / outerDen));
+  const deltaIn = Math.asin(clamp01(r / innerDen));
+
+  const a0 = startAngleDeg;
+  const a1 = endAngleDeg;
+
+  const a0Out = a0 + (deltaOut * 180) / Math.PI;
+  const a0In = a0 + (deltaIn * 180) / Math.PI;
+  const a1Out = a1 - (deltaOut * 180) / Math.PI;
+  const a1In = a1 - (deltaIn * 180) / Math.PI;
+
+  const outRadStart = (Ro - r) * Math.cos(deltaOut);
+  const inRadStart = (Ri + r) * Math.cos(deltaIn);
+  const outRadEnd = (Ro - r) * Math.cos(deltaOut);
+  const inRadEnd = (Ri + r) * Math.cos(deltaIn);
+
+  const C_outStart = polarToSvg(Ro - r, a0Out);
+  const C_inStart = polarToSvg(Ri + r, a0In);
+  const C_outEnd = polarToSvg(Ro - r, a1Out);
+  const C_inEnd = polarToSvg(Ri + r, a1In);
+
+  const P_inStart = polarToSvg(Ri, a0In);
+  const P_inRadStart = polarToSvg(inRadStart, a0);
+  const P_outRadStart = polarToSvg(outRadStart, a0);
+  const P_outStart = polarToSvg(Ro, a0Out);
+
+  const P_outEnd = polarToSvg(Ro, a1Out);
+  const P_outRadEnd = polarToSvg(outRadEnd, a1);
+  const P_inRadEnd = polarToSvg(inRadEnd, a1);
+  const P_inEnd = polarToSvg(Ri, a1In);
+
+  const outerArcStartAngle = a0Out;
+  const outerArcEndAngle = a1Out;
+  const outerLargeArc = Math.abs(outerArcEndAngle - outerArcStartAngle) > 180 ? 1 : 0;
+
+  const innerArcEndAngle = a1In;
+  const innerArcStartAngle = a0In;
+  const innerLargeArc = Math.abs(innerArcEndAngle - innerArcStartAngle) > 180 ? 1 : 0;
+
+  return [
+    // Start: inner circle (at start corner)
+    `M ${fmt(P_inStart.x)} ${fmt(P_inStart.y)}`,
+
+    // Inner fillet: inner circle -> start radial
+    filletArcACommand({
+      cx: C_inStart.x,
+      cy: C_inStart.y,
+      r,
+      from: P_inStart,
+      to: P_inRadStart,
+      innerR: Ri,
+      outerR: Ro,
+      startAngleDeg: a0,
+      endAngleDeg: a1,
+    }),
+
+    // Straight radial segment (between the two fillets)
+    `L ${fmt(P_outRadStart.x)} ${fmt(P_outRadStart.y)}`,
+
+    // Outer fillet: start radial -> outer circle
+    filletArcACommand({
+      cx: C_outStart.x,
+      cy: C_outStart.y,
+      r,
+      from: P_outRadStart,
+      to: P_outStart,
+      innerR: Ri,
+      outerR: Ro,
+      startAngleDeg: a0,
+      endAngleDeg: a1,
+    }),
+
+    // Outer arc: start outer circle -> end outer circle
+    `A ${fmt(Ro)} ${fmt(Ro)} 0 ${outerLargeArc} 0 ${fmt(P_outEnd.x)} ${fmt(P_outEnd.y)}`,
+
+    // Outer fillet (end): outer circle -> end radial
+    filletArcACommand({
+      cx: C_outEnd.x,
+      cy: C_outEnd.y,
+      r,
+      from: P_outEnd,
+      to: P_outRadEnd,
+      innerR: Ri,
+      outerR: Ro,
+      startAngleDeg: a0,
+      endAngleDeg: a1,
+    }),
+
+    // Straight radial segment down
+    `L ${fmt(P_inRadEnd.x)} ${fmt(P_inRadEnd.y)}`,
+
+    // Inner fillet (end): end radial -> inner circle
+    filletArcACommand({
+      cx: C_inEnd.x,
+      cy: C_inEnd.y,
+      r,
+      from: P_inRadEnd,
+      to: P_inEnd,
+      innerR: Ri,
+      outerR: Ro,
+      startAngleDeg: a0,
+      endAngleDeg: a1,
+    }),
+
+    // Inner arc: end inner circle -> start inner circle
+    `A ${fmt(Ri)} ${fmt(Ri)} 0 ${innerLargeArc} 1 ${fmt(P_inStart.x)} ${fmt(
+      P_inStart.y
+    )}`,
+
+    "Z",
+  ].join(" ");
+}

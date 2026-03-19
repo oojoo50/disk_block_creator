@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useMemo } from "react";
-import { sectorPath, polarToSvg } from "@/utils/geometry";
+import { polarToSvg, roundedSectorPath, sectorPath } from "@/utils/geometry";
 import type { BlockId, BlockStyle } from "@/types/disk";
 import { BlockRenderer } from "./BlockRenderer";
 
@@ -35,6 +35,9 @@ export function DiskCanvas({
   onBlockClick,
 }: DiskCanvasProps) {
   const sectorAngle = 360 / sectorCount;
+  const sectorAngleDeg = sectorAngle;
+  // sectorAngleDeg가 변하지 않는 한 sin 값은 고정이므로,
+  // cornerRoundMaxForSector 내부에서 계산하더라도 per-block 계산은 가볍습니다.
 
   const ringRadii = useMemo(() => {
     if (ringCount <= 0) return [];
@@ -95,9 +98,11 @@ export function DiskCanvas({
         return Array.from({ length: sectorCount }, (_, sectorIndex) => {
           const startAngle = sectorIndex * sectorAngle;
           const endAngle = startAngle + sectorAngle;
-          const pathD = sectorPath(innerR, outerR, startAngle, endAngle);
           const key = blockKey(ringIndex, sectorIndex);
           const style = blockStyles.get(key);
+          const pathD = style?.effectRoundCorner
+            ? roundedSectorPath(innerR, outerR, startAngle, endAngle, style.cornerRoundAmount ?? 2)
+            : sectorPath(innerR, outerR, startAngle, endAngle);
 
           return (
             <BlockRenderer
