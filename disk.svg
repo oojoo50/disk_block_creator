@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="2048" height="2048" viewBox="-1024 -1024 2048 2048">
+
+  <!-- outer rim -->
+  <circle r="1000" fill="none" stroke="#999" stroke-width="20"/>
+
+  <!-- rings -->
+  <g stroke="#222" stroke-width="2" fill="none">
+    <circle r="100"/>
+    <circle r="200"/>
+    <circle r="300"/>
+    <circle r="400"/>
+    <circle r="500"/>
+    <circle r="600"/>
+    <circle r="700"/>
+    <circle r="800"/>
+    <circle r="900"/>
+    <circle r="1000"/>
+  </g>
+
+  <!-- radial lines (24 sectors = 15°) -->
+  <g stroke="#222" stroke-width="2">
+    <line x1="0" y1="0" x2="1000" y2="0" transform="rotate(0)"/>
+    <line x1="0" y1="0" x2="1000" y2="0" transform="rotate(15)"/>
+    <line x1="0" y1="0" x2="1000" y2="0" transform="rotate(30)"/>
+    <line x1="0" y1="0" x2="1000" y2="0" transform="rotate(45)"/>
+    <line x1="0" y1="0" x2="1000" y2="0" transform="rotate(60)"/>
+    <line x1="0" y1="0" x2="1000" y2="0" transform="rotate(75)"/>
+    <line x1="0" y1="0" x2="1000" y2="0" transform="rotate(90)"/>
+    <line x1="0" y1="0" x2="1000" y2="0" transform="rotate(105)"/>
+    <line x1="0" y1="0" x2="1000" y2="0" transform="rotate(120)"/>
+    <line x1="0" y1="0" x2="1000" y2="0" transform="rotate(135)"/>
+    <line x1="0" y1="0" x2="1000" y2="0" transform="rotate(150)"/>
+    <line x1="0" y1="0" x2="1000" y2="0" transform="rotate(165)"/>
+    <line x1="0" y1="0" x2="1000" y2="0" transform="rotate(180)"/>
+    <line x1="0" y1="0" x2="1000" y2="0" transform="rotate(195)"/>
+    <line x1="0" y1="0" x2="1000" y2="0" transform="rotate(210)"/>
+    <line x1="0" y1="0" x2="1000" y2="0" transform="rotate(225)"/>
+    <line x1="0" y1="0" x2="1000" y2="0" transform="rotate(240)"/>
+    <line x1="0" y1="0" x2="1000" y2="0" transform="rotate(255)"/>
+    <line x1="0" y1="0" x2="1000" y2="0" transform="rotate(270)"/>
+    <line x1="0" y1="0" x2="1000" y2="0" transform="rotate(285)"/>
+    <line x1="0" y1="0" x2="1000" y2="0" transform="rotate(300)"/>
+    <line x1="0" y1="0" x2="1000" y2="0" transform="rotate(315)"/>
+    <line x1="0" y1="0" x2="1000" y2="0" transform="rotate(330)"/>
+    <line x1="0" y1="0" x2="1000" y2="0" transform="rotate(345)"/>
+  </g>
+
+</svg>
