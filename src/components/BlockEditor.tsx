@@ -36,6 +36,10 @@ export function BlockEditor({
     effectLighting: blockStyle.effectLighting ?? false,
     effectRoundCorner: blockStyle.effectRoundCorner ?? false,
     effectDropShadow: blockStyle.effectDropShadow ?? false,
+    margin: blockStyle.margin ?? 0,
+    padding: blockStyle.padding ?? 0,
+    marginColor: blockStyle.marginColor ?? "#e8e8e8",
+    paddingColor: blockStyle.paddingColor ?? "#e0e0e0",
   }));
   const previewRef = useRef<HTMLDivElement>(null);
 
@@ -59,13 +63,14 @@ export function BlockEditor({
     let pad = PREVIEW_PAD;
     if (style.effectGlow) pad += 6;
     if (style.effectDropShadow) pad += 8;
+    if ((style.margin ?? 0) > 0) pad += style.margin! + 2;
     const x = bbox.x - pad;
     const y = bbox.y - pad;
     const w = bbox.width + pad * 2;
     const h = bbox.height + pad * 2;
     const scale = PREVIEW_MAX / Math.max(w, h, 1);
     return { x, y, w, h, scale };
-  }, [innerR, outerR, startAngle, endAngle, style.effectGlow]);
+  }, [innerR, outerR, startAngle, endAngle, style.effectGlow, style.effectDropShadow, style.margin]);
 
   const handleColorChange = useCallback((color: string) => {
     setStyle((s) => ({ ...s, color }));
@@ -105,6 +110,7 @@ export function BlockEditor({
     let pad = 2;
     if (style.effectGlow) pad += 6;
     if (style.effectDropShadow) pad += 10;
+    if ((style.margin ?? 0) > 0) pad += style.margin! + 4;
     const x = bbox.x - pad;
     const y = bbox.y - pad;
     const w = bbox.width + pad * 2;
@@ -147,7 +153,7 @@ export function BlockEditor({
     a.href = pngUrl;
     a.download = `block-r${blockId.ringIndex}-s${blockId.sectorIndex}.png`;
     a.click();
-  }, [blockId, pathD, style.effectGlow, style.effectDropShadow]);
+  }, [blockId, pathD, style.effectGlow, style.effectDropShadow, style.margin]);
 
   const rgb = parseRgb(style.color);
 
@@ -311,6 +317,95 @@ export function BlockEditor({
               />
               <span>계단 효과</span>
             </label>
+          </div>
+
+          {/* 마진 / 패딩 */}
+          <div className="space-y-3 border-t border-gray-200 pt-4 dark:border-gray-700">
+            <label className="block font-medium">마진 / 패딩</label>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div>
+                <label className="mb-1 block text-sm text-gray-600">마진 (바깥쪽, px)</label>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="range"
+                    min={0}
+                    max={24}
+                    value={style.margin ?? 0}
+                    onChange={(e) =>
+                      setStyle((s) => ({ ...s, margin: Number(e.target.value) }))
+                    }
+                    className="flex-1"
+                  />
+                  <input
+                    type="number"
+                    min={0}
+                    max={24}
+                    value={style.margin ?? 0}
+                    onChange={(e) =>
+                      setStyle((s) => ({
+                        ...s,
+                        margin: Math.min(24, Math.max(0, Number(e.target.value))),
+                      }))
+                    }
+                    className="w-14 rounded border px-1 py-0.5 text-right"
+                  />
+                </div>
+                {(style.margin ?? 0) > 0 && (
+                  <div className="mt-1 flex items-center gap-2">
+                    <input
+                      type="color"
+                      value={style.marginColor ?? "#e8e8e8"}
+                      onChange={(e) =>
+                        setStyle((s) => ({ ...s, marginColor: e.target.value }))
+                      }
+                      className="h-6 w-10 cursor-pointer rounded border"
+                    />
+                    <span className="text-xs text-gray-500">마진 색</span>
+                  </div>
+                )}
+              </div>
+              <div>
+                <label className="mb-1 block text-sm text-gray-600">패딩 (안쪽, px)</label>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="range"
+                    min={0}
+                    max={24}
+                    value={style.padding ?? 0}
+                    onChange={(e) =>
+                      setStyle((s) => ({ ...s, padding: Number(e.target.value) }))
+                    }
+                    className="flex-1"
+                  />
+                  <input
+                    type="number"
+                    min={0}
+                    max={24}
+                    value={style.padding ?? 0}
+                    onChange={(e) =>
+                      setStyle((s) => ({
+                        ...s,
+                        padding: Math.min(24, Math.max(0, Number(e.target.value))),
+                      }))
+                    }
+                    className="w-14 rounded border px-1 py-0.5 text-right"
+                  />
+                </div>
+                {(style.padding ?? 0) > 0 && (
+                  <div className="mt-1 flex items-center gap-2">
+                    <input
+                      type="color"
+                      value={style.paddingColor ?? "#e0e0e0"}
+                      onChange={(e) =>
+                        setStyle((s) => ({ ...s, paddingColor: e.target.value }))
+                      }
+                      className="h-6 w-10 cursor-pointer rounded border"
+                    />
+                    <span className="text-xs text-gray-500">패딩 색</span>
+                  </div>
+                )}
+              </div>
+            </div>
           </div>
 
           <div>

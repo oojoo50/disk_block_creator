@@ -1,5 +1,6 @@
 "use client";
 
+import React from "react";
 import type { BlockStyle } from "@/types/disk";
 
 interface BlockRendererProps {
@@ -19,7 +20,13 @@ const defaultStyle: BlockStyle = {
   effectRoundCorner: false,
   effectDropShadow: false,
   woodTexture: "none",
+  margin: 0,
+  padding: 0,
+  marginColor: "#e8e8e8",
+  paddingColor: "#e0e0e0",
 };
+
+const MARGIN_PADDING_MAX = 24;
 
 function mergeStyle(s: BlockStyle | null | undefined): BlockStyle {
   if (!s) return defaultStyle;
@@ -29,7 +36,15 @@ function mergeStyle(s: BlockStyle | null | undefined): BlockStyle {
     effectLighting: s.effectLighting ?? false,
     effectRoundCorner: s.effectRoundCorner ?? false,
     effectDropShadow: s.effectDropShadow ?? false,
+    margin: Math.min(MARGIN_PADDING_MAX, Math.max(0, s.margin ?? 0)),
+    padding: Math.min(MARGIN_PADDING_MAX, Math.max(0, s.padding ?? 0)),
+    marginColor: s.marginColor ?? "#e8e8e8",
+    paddingColor: s.paddingColor ?? "#e0e0e0",
   };
+}
+
+function clampMarginPadding(v: number): number {
+  return Math.min(MARGIN_PADDING_MAX, Math.max(0, Math.round(v)));
 }
 
 export function BlockRenderer({
@@ -39,6 +54,11 @@ export function BlockRenderer({
   previewSize,
 }: BlockRendererProps) {
   const s = mergeStyle(style);
+
+  const marginR = clampMarginPadding(s.margin);
+  const paddingR = clampMarginPadding(s.padding);
+  const contentFilter = paddingR > 0 ? `url(#blockErode${paddingR})` : undefined;
+  const overlayFilter = contentFilter;
 
   const pathContent = (
     <>
@@ -52,27 +72,48 @@ export function BlockRenderer({
           pointerEvents="none"
         />
       )}
-      {/* 기본 채우기 */}
-      <path
-        d={pathD}
-        fill={getBaseFill(s)}
-        filter={s.effectGlow ? "url(#blockGlow)" : undefined}
-        className={onClick ? "cursor-pointer hover:opacity-90 transition-opacity" : ""}
-        onClick={onClick}
-      />
-      {/* 좌상단 광원 효과 - 왼쪽 위에서 오는 빛, 그라데이션 */}
+      {/* 마진: 블록 바깥쪽 확장 */}
+      {marginR > 0 && (
+        <path
+          d={pathD}
+          fill={s.marginColor}
+          filter={`url(#blockDilate${marginR})`}
+          pointerEvents="none"
+        />
+      )}
+      {/* 패딩: 블록 경계선 영역 */}
+      {paddingR > 0 && (
+        <path
+          d={pathD}
+          fill={s.paddingColor}
+          pointerEvents="none"
+        />
+      )}
+      {/* 기본 채우기 (패딩 시 축소, 글로우 시 그룹 필터) */}
+      <g filter={s.effectGlow ? "url(#blockGlow)" : undefined}>
+        <path
+          d={pathD}
+          fill={getBaseFill(s)}
+          filter={contentFilter}
+          className={onClick ? "cursor-pointer hover:opacity-90 transition-opacity" : ""}
+          onClick={onClick}
+        />
+      </g>
+      {/* 좌상단 광원 효과 */}
       {s.effectLighting && (
         <path
           d={pathD}
           fill="url(#blockLightingOverlay)"
+          filter={overlayFilter}
           pointerEvents="none"
         />
       )}
-      {/* 3D 입체 효과: 베벨 + 셀프 그림자 */}
+      {/* 3D 입체 효과 */}
       {s.effect3d && (
         <path
           d={pathD}
           fill="url(#block3dOverlay)"
+          filter={overlayFilter}
           pointerEvents="none"
         />
       )}
@@ -81,6 +122,7 @@ export function BlockRenderer({
         <path
           d={pathD}
           fill="url(#blockStepOverlay)"
+          filter={overlayFilter}
           pointerEvents="none"
         />
       )}
@@ -129,9 +171,31 @@ BlockRenderer.Definitions = function Definitions() {
       <GlowFilterDefs />
       <DropShadowFilterDefs />
       <RoundCornerFilterDefs />
+      <MarginPaddingFilterDefs />
     </>
   );
 };
+
+/** 마진(dilate), 패딩(erode) 필터: 1~24px */
+function MarginPaddingFilterDefs() {
+  return (
+    <>
+      {Array.from({ length: MARGIN_PADDING_MAX }, (_, i) => {
+        const r = i + 1;
+        return (
+          <React.Fragment key={r}>
+            <filter id={`blockDilate${r}`} x="-20%" y="-20%" width="140%" height="140%">
+              <feMorphology in="SourceGraphic" operator="dilate" radius={r} result="out" />
+            </filter>
+            <filter id={`blockErode${r}`} x="-10%" y="-10%" width="120%" height="120%">
+              <feMorphology in="SourceGraphic" operator="erode" radius={r} result="out" />
+            </filter>
+          </React.Fragment>
+        );
+      })}
+    </>
+  );
+}
 
 /** 이미지 분석: 좌상단 광원, 밝은 하이라이트 → 우하단 어두운 그라데이션 */
 function LightingFilterDefs() {

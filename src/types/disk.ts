@@ -11,6 +11,14 @@ export interface BlockStyle {
   effectRoundCorner: boolean;
   effectDropShadow: boolean;
   woodTexture: WoodTextureType;
+  /** 마진 (px): 블록 바깥쪽 여백 */
+  margin: number;
+  /** 패딩 (px): 블록 안쪽 여백 */
+  padding: number;
+  /** 마진 영역 색상 */
+  marginColor: string;
+  /** 패딩 영역 색상 */
+  paddingColor: string;
 }
 
 export type WoodTextureType = "none" | "oak" | "walnut" | "pine" | "birch" | "cherry" | "mahogany";
@@ -32,4 +40,8 @@ export const DEFAULT_BLOCK_STYLE: BlockStyle = {
   effectRoundCorner: false,
   effectDropShadow: false,
   woodTexture: "none",
+  margin: 0,
+  padding: 0,
+  marginColor: "#e8e8e8",
+  paddingColor: "#e0e0e0",
 };
