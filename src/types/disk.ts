@@ -15,6 +15,8 @@ export interface BlockStyle {
   woodTexture: WoodTextureType;
   /** 마진 (px): 블록 바깥쪽 여백 */
   margin: number;
+  /** 마진 투명도 (0~1) */
+  marginOpacity: number;
   /** 패딩 (px): 블록 안쪽 여백 */
   padding: number;
   /** 마진 영역 색상 */
@@ -44,6 +46,7 @@ export const DEFAULT_BLOCK_STYLE: BlockStyle = {
   effectDropShadow: false,
   woodTexture: "none",
   margin: 0,
+  marginOpacity: 1,
   padding: 0,
   marginColor: "#e8e8e8",
   paddingColor: "#e0e0e0",

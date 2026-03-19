@@ -38,6 +38,7 @@ export function BlockEditor({
     cornerRoundAmount: blockStyle.cornerRoundAmount ?? 2,
     effectDropShadow: blockStyle.effectDropShadow ?? false,
     margin: blockStyle.margin ?? 0,
+    marginOpacity: blockStyle.marginOpacity ?? 1,
     padding: blockStyle.padding ?? 0,
     marginColor: blockStyle.marginColor ?? "#e8e8e8",
     paddingColor: blockStyle.paddingColor ?? "#e0e0e0",
@@ -503,6 +504,40 @@ export function BlockEditor({
                           </span>
                         </div>
                       </div>
+                    </div>
+                    <div className="mt-1 flex items-center gap-2">
+                      <span className="text-xs text-gray-500 w-10">투명도</span>
+                      <input
+                        type="range"
+                        min={0}
+                        max={1}
+                        step={0.01}
+                        value={style.marginOpacity ?? 1}
+                        onChange={(e) =>
+                          setStyle((s) => ({
+                            ...s,
+                            marginOpacity: Math.min(1, Math.max(0, Number(e.target.value))),
+                          }))
+                        }
+                        className="flex-1"
+                      />
+                      <input
+                        type="number"
+                        min={0}
+                        max={1}
+                        step={0.01}
+                        value={style.marginOpacity ?? 1}
+                        onChange={(e) =>
+                          setStyle((s) => ({
+                            ...s,
+                            marginOpacity: Math.min(
+                              1,
+                              Math.max(0, Number(e.target.value))
+                            ),
+                          }))
+                        }
+                        className="w-16 rounded border px-1 py-0.5 text-right text-sm"
+                      />
                     </div>
                   </div>
                 )}

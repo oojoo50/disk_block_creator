@@ -22,6 +22,7 @@ const defaultStyle: BlockStyle = {
   effectDropShadow: false,
   woodTexture: "none",
   margin: 0,
+  marginOpacity: 1,
   padding: 0,
   marginColor: "#e8e8e8",
   paddingColor: "#e0e0e0",
@@ -39,6 +40,7 @@ function mergeStyle(s: BlockStyle | null | undefined): BlockStyle {
     cornerRoundAmount: Math.min(15, Math.max(0, s.cornerRoundAmount ?? 2)),
     effectDropShadow: s.effectDropShadow ?? false,
     margin: Math.min(MARGIN_PADDING_MAX, Math.max(0, s.margin ?? 0)),
+    marginOpacity: Math.min(1, Math.max(0, s.marginOpacity ?? 1)),
     padding: Math.min(MARGIN_PADDING_MAX, Math.max(0, s.padding ?? 0)),
     marginColor: s.marginColor ?? "#e8e8e8",
     paddingColor: s.paddingColor ?? "#e0e0e0",
@@ -47,6 +49,25 @@ function mergeStyle(s: BlockStyle | null | undefined): BlockStyle {
 
 function clampMarginPadding(v: number): number {
   return Math.min(MARGIN_PADDING_MAX, Math.max(0, Math.round(v)));
+}
+
+function applyAlphaToHexColor(color: string, alpha: number): string {
+  // supports:
+  // - #RRGGBB
+  // - #RRGGBBAA (AA overrides/combines with `alpha`)
+  const m = color.match(/^#?([0-9a-f]{6})([0-9a-f]{2})?$/i);
+  if (!m) return color;
+
+  const rgbHex = m[1];
+  const aHex = m[2];
+  const r = parseInt(rgbHex.slice(0, 2), 16);
+  const g = parseInt(rgbHex.slice(2, 4), 16);
+  const b = parseInt(rgbHex.slice(4, 6), 16);
+
+  const aFromHex = aHex ? parseInt(aHex, 16) / 255 : 1;
+  const a = Math.min(1, Math.max(0, aFromHex * alpha));
+
+  return `rgba(${r},${g},${b},${a.toFixed(3)})`;
 }
 
 export function BlockRenderer({
@@ -78,7 +99,7 @@ export function BlockRenderer({
       {marginR > 0 && (
         <path
           d={pathD}
-          fill={s.marginColor}
+          fill={applyAlphaToHexColor(s.marginColor, s.marginOpacity)}
           filter={`url(#blockDilate${marginR})`}
           pointerEvents="none"
         />
