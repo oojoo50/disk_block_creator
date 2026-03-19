@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useId } from "react";
 import type { BlockStyle } from "@/types/disk";
 
 interface BlockRendererProps {
@@ -55,6 +55,7 @@ export function BlockRenderer({
   onClick,
   previewSize,
 }: BlockRendererProps) {
+  const clipId = useId();
   const s = mergeStyle(style);
 
   const marginR = clampMarginPadding(s.margin);
@@ -98,7 +99,14 @@ export function BlockRenderer({
         />
       )}
       {/* 콘텐츠(기본 + 오버레이)만 모서리 라운드 처리 */}
-      <g filter={cornerRoundFilter}>
+      <g>
+        <defs>
+          <clipPath id={clipId}>
+            <path d={pathD} />
+          </clipPath>
+        </defs>
+
+        <g clipPath={`url(#${clipId})`} filter={cornerRoundFilter}>
         {/* 기본 채우기 (패딩 시 축소, 글로우 시 그룹 필터) */}
         <g filter={s.effectGlow ? "url(#blockGlow)" : undefined}>
           <path
@@ -136,6 +144,7 @@ export function BlockRenderer({
             pointerEvents="none"
           />
         )}
+        </g>
       </g>
     </>
   );
