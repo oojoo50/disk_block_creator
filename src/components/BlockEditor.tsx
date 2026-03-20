@@ -2,17 +2,100 @@
 
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
-  computeTightCropViewBoxAroundCenter,
+  computeTightCropViewBox,
   cornerRoundMaxForSector,
   diskFaceAlignmentRotationDeg,
   roundedSectorPath,
   sectorBBox,
   sectorPath,
-  sectorVisualCenterWorld,
+  type TightCropRect,
 } from "@/utils/geometry";
 import type { BlockId, BlockStyle, WoodTextureType } from "@/types/disk";
 import { BlockRenderer } from "./BlockRenderer";
 import { DEFAULT_BLOCK_STYLE } from "@/types/disk";
+import {
+  BLOCK_PREVIEW_PAN_STORAGE_KEY,
+  PREVIEW_PAN_X_MAX,
+  PREVIEW_PAN_X_MIN,
+  PREVIEW_PAN_Y_MAX,
+  PREVIEW_PAN_Y_MIN,
+  loadPanForBlock,
+  savePanForBlock,
+} from "@/utils/blockPreviewPanStorage";
+
+/**
+ * 회전·필터가 적용된 블록 `<g>`의 getBBox(부모 SVG 좌표) + 동일 패딩 → 크롭 rect.
+ * 브라우저는 보통 필터 번짐을 bbox에 넣지 않으므로 `computeExportExtraRadius` 패딩을 유지합니다.
+ */
+function cropFromRenderedBlockGroup(g: SVGGElement, pad: number): TightCropRect | null {
+  try {
+    const bb = g.getBBox();
+    if (!(bb.width > 0 && bb.height > 0)) return null;
+    const p = Math.max(0, pad);
+    return {
+      x: bb.x - p,
+      y: bb.y - p,
+      w: bb.width + 2 * p,
+      h: bb.height + 2 * p,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 편집기 미리보기용 viewBox: `tight` 크롭(그림자·마진 포함)을 빠짐없이 담으면서,
+ * 본체 기하 중심 (pcx, pcy)을 사각형의 정중앙에 둡니다.
+ * (그룹 bbox 중심 ≠ 본체 path 중심일 때 블록이 화면 왼쪽으로 치우치는 현상을 줄입니다.)
+ */
+function previewViewBoxAroundPrimary(
+  tight: TightCropRect,
+  pcx: number,
+  pcy: number
+): TightCropRect {
+  const halfW = Math.max(
+    tight.w / 2,
+    Math.abs(pcx - tight.x),
+    Math.abs(pcx - (tight.x + tight.w))
+  );
+  const halfH = Math.max(
+    tight.h / 2,
+    Math.abs(pcy - tight.y),
+    Math.abs(pcy - (tight.y + tight.h))
+  );
+  return {
+    x: pcx - halfW,
+    y: pcy - halfH,
+    w: 2 * halfW,
+    h: 2 * halfH,
+  };
+}
+
+/**
+ * 본체 path의 **화면상** 중심을 SVG 루트 user space(viewBox와 동일)로 변환합니다.
+ * `getBBox()`는 회전/이동 전 로컬 좌표를 주는 경우가 있어 crop·viewBox와 어긋납니다.
+ */
+function primaryVisualCenterInSvgUserSpace(
+  svg: SVGSVGElement,
+  primary: SVGGraphicsElement
+): { x: number; y: number } | null {
+  try {
+    const rect = primary.getBoundingClientRect();
+    if (!(rect.width > 0 && rect.height > 0)) return null;
+    const cxPx = rect.left + rect.width / 2;
+    const cyPx = rect.top + rect.height / 2;
+    const pt = svg.createSVGPoint();
+    pt.x = cxPx;
+    pt.y = cyPx;
+    const inv = svg.getScreenCTM()?.inverse();
+    if (!inv) return null;
+    const out = pt.matrixTransform(inv);
+    if (!Number.isFinite(out.x) || !Number.isFinite(out.y)) return null;
+    return { x: out.x, y: out.y };
+  } catch {
+    return null;
+  }
+}
 
 /** PNG·미리보기에 포함될 필터(글로우·그림자·마진 확장) 여유 */
 function computeExportExtraRadius(style: BlockStyle): number {
@@ -84,36 +167,104 @@ export function BlockEditor({
     ? roundedSectorPath(innerR, outerR, startAngle, endAngle, effectiveCornerRound)
     : sectorPath(innerR, outerR, startAngle, endAngle);
 
-  const measurePathRef = useRef<SVGPathElement | null>(null);
-  const [cropRect, setCropRect] = useState(() => {
+  const blockWorldRef = useRef<SVGGElement | null>(null);
+  const [cropRect, setCropRect] = useState<TightCropRect>(() => {
     const rot = diskFaceAlignmentRotationDeg(sectorAngle);
-    const center = sectorVisualCenterWorld(
-      innerR,
-      outerR,
-      startAngle,
-      endAngle,
-      rot
-    );
-    return computeTightCropViewBoxAroundCenter(
+    return computeTightCropViewBox(
       sectorBBox(innerR, outerR, startAngle, endAngle),
       rot,
-      computeExportExtraRadius(style),
-      center
+      computeExportExtraRadius(style)
     );
   });
+  /** 미리보기 SVG viewBox — 본체 중심이 화면 중앙에 오도록 tight 크롭보다 넓을 수 있음 */
+  const [previewViewBox, setPreviewViewBox] = useState<TightCropRect>(() => {
+    const rot = diskFaceAlignmentRotationDeg(sectorAngle);
+    return computeTightCropViewBox(
+      sectorBBox(innerR, outerR, startAngle, endAngle),
+      rot,
+      computeExportExtraRadius(style)
+    );
+  });
+  /** 십자: 본체 path(`data-block-bounds-primary`) getBBox 중심 — SVG user space = viewBox 좌표 */
+  const [crossCenter, setCrossCenter] = useState(() => {
+    const rot = diskFaceAlignmentRotationDeg(sectorAngle);
+    const c = computeTightCropViewBox(
+      sectorBBox(innerR, outerR, startAngle, endAngle),
+      rot,
+      computeExportExtraRadius(style)
+    );
+    return { cx: c.x + c.w / 2, cy: c.y + c.h / 2 };
+  });
+
+  /** 미리보기만: 블록 이동 (로컬 저장소). 초기값은 즉시 복원해 첫 페인트부터 맞춤 */
+  const [previewPanX, setPreviewPanX] = useState(() => loadPanForBlock(blockId).x);
+  const [previewPanY, setPreviewPanY] = useState(() => loadPanForBlock(blockId).y);
 
   useLayoutEffect(() => {
-    const el = measurePathRef.current;
-    const rot = diskFaceAlignmentRotationDeg(sectorAngle);
+    const p = loadPanForBlock(blockId);
+    setPreviewPanX(p.x);
+    setPreviewPanY(p.y);
+  }, [blockId.ringIndex, blockId.sectorIndex]);
+
+  /** 슬라이더/숫자/초기화에서만 저장 — useEffect 자동 저장은 (0,0) 덮어쓰기·blockId 경합을 일으킬 수 있음 */
+  const clampPanX = useCallback((x: number) => {
+    return Math.min(PREVIEW_PAN_X_MAX, Math.max(PREVIEW_PAN_X_MIN, Math.round(x)));
+  }, []);
+  const clampPanY = useCallback((y: number) => {
+    return Math.min(PREVIEW_PAN_Y_MAX, Math.max(PREVIEW_PAN_Y_MIN, Math.round(y)));
+  }, []);
+
+  const persistPreviewPan = useCallback(
+    (x: number, y: number) => {
+      savePanForBlock(blockId, { x: clampPanX(x), y: clampPanY(y) });
+    },
+    [blockId, clampPanX, clampPanY]
+  );
+
+  useLayoutEffect(() => {
+    const g = blockWorldRef.current;
     const pad = computeExportExtraRadius(style);
-    const center = sectorVisualCenterWorld(innerR, outerR, startAngle, endAngle, rot);
-    const box = el
-      ? (() => {
-          const bb = el.getBBox();
-          return { x: bb.x, y: bb.y, width: bb.width, height: bb.height };
-        })()
-      : sectorBBox(innerR, outerR, startAngle, endAngle);
-    setCropRect(computeTightCropViewBoxAroundCenter(box, rot, pad, center));
+    const rot = diskFaceAlignmentRotationDeg(sectorAngle);
+    const fallbackCrop = computeTightCropViewBox(
+      sectorBBox(innerR, outerR, startAngle, endAngle),
+      rot,
+      pad
+    );
+
+    const crop = g ? cropFromRenderedBlockGroup(g, pad) ?? fallbackCrop : fallbackCrop;
+    setCropRect(crop);
+
+    /* 본체 중심: getBBox()는 회전 그룹 안 path에 대해 루트 좌표와 불일치할 수 있음 → 화면 bbox → viewBox 좌표 */
+    let cx = crop.x + crop.w / 2;
+    let cy = crop.y + crop.h / 2;
+    const svg = previewRef.current?.querySelector("svg") as SVGSVGElement | null;
+    if (g && svg) {
+      const primary = g.querySelector(
+        "[data-block-bounds-primary]"
+      ) as SVGGraphicsElement | null;
+      if (primary) {
+        const vis = primaryVisualCenterInSvgUserSpace(svg, primary);
+        if (vis) {
+          cx = vis.x;
+          cy = vis.y;
+        } else {
+          try {
+            const pb = primary.getBBox();
+            if (pb.width > 0 && pb.height > 0) {
+              cx = pb.x + pb.width / 2;
+              cy = pb.y + pb.height / 2;
+            }
+          } catch {
+            /* ignore */
+          }
+        }
+      }
+    }
+
+    const vb = previewViewBoxAroundPrimary(crop, cx, cy);
+    setPreviewViewBox(vb);
+    /* 십자 = viewBox 기하 중심 (= 본체 기준으로 맞춘 미리보기의 화면 중앙과 일치) */
+    setCrossCenter({ cx: vb.x + vb.w / 2, cy: vb.y + vb.h / 2 });
   }, [
     pathD,
     innerR,
@@ -124,6 +275,11 @@ export function BlockEditor({
     style.effectGlow,
     style.effectDropShadow,
     style.margin,
+    style.padding,
+    style.effectRoundCorner,
+    style.cornerRoundAmount,
+    previewPanX,
+    previewPanY,
   ]);
 
   const handleColorChange = useCallback((color: string) => {
@@ -148,28 +304,44 @@ export function BlockEditor({
     const svgEl = previewRef.current.querySelector("svg");
     if (!svgEl) return;
 
-    const ns = "http://www.w3.org/2000/svg";
-    const tempSvg = document.createElementNS(ns, "svg");
-    tempSvg.setAttribute("viewBox", "-400 -400 800 800");
-    const tempPath = document.createElementNS(ns, "path");
-    tempPath.setAttribute("d", pathD);
-    tempSvg.appendChild(tempPath);
-    tempSvg.style.position = "absolute";
-    tempSvg.style.left = "-9999px";
-    document.body.appendChild(tempSvg);
-
-    const bbox = tempPath.getBBox();
-    document.body.removeChild(tempSvg);
-
-    const rot = diskFaceAlignmentRotationDeg(sectorAngle);
     const extra = computeExportExtraRadius(style);
-    const center = sectorVisualCenterWorld(innerR, outerR, startAngle, endAngle, rot);
-    const { x, y, w, h } = computeTightCropViewBoxAroundCenter(
-      { x: bbox.x, y: bbox.y, width: bbox.width, height: bbox.height },
-      rot,
-      extra,
-      center
-    );
+    const rot = diskFaceAlignmentRotationDeg(sectorAngle);
+
+    const g = previewRef.current.querySelector(
+      "[data-block-render-root]"
+    ) as SVGGElement | null;
+    const fromDom = g ? cropFromRenderedBlockGroup(g, extra) : null;
+    let x: number;
+    let y: number;
+    let w: number;
+    let h: number;
+    if (fromDom && fromDom.w > 0 && fromDom.h > 0) {
+      x = fromDom.x;
+      y = fromDom.y;
+      w = fromDom.w;
+      h = fromDom.h;
+    } else {
+      const ns = "http://www.w3.org/2000/svg";
+      const tempSvg = document.createElementNS(ns, "svg");
+      tempSvg.setAttribute("viewBox", "-400 -400 800 800");
+      const tempPath = document.createElementNS(ns, "path");
+      tempPath.setAttribute("d", pathD);
+      tempSvg.appendChild(tempPath);
+      tempSvg.style.position = "absolute";
+      tempSvg.style.left = "-9999px";
+      document.body.appendChild(tempSvg);
+      const bbox = tempPath.getBBox();
+      document.body.removeChild(tempSvg);
+      const fb = computeTightCropViewBox(
+        { x: bbox.x, y: bbox.y, width: bbox.width, height: bbox.height },
+        rot,
+        extra
+      );
+      x = fb.x;
+      y = fb.y;
+      w = fb.w;
+      h = fb.h;
+    }
 
     const clone = svgEl.cloneNode(true) as SVGElement;
     clone.querySelectorAll('[data-editor-only="true"]').forEach((el) => el.remove());
@@ -217,12 +389,12 @@ export function BlockEditor({
     style.effectGlow,
     style.effectDropShadow,
     style.margin,
+    style.padding,
+    style.effectRoundCorner,
+    style.cornerRoundAmount,
   ]);
 
-  /** 크롭 영역 중심 — 편집용 십자(다운로드 PNG에는 미포함) */
-  const cropCx = cropRect.x + cropRect.w / 2;
-  const cropCy = cropRect.y + cropRect.h / 2;
-  const crossArm = Math.max(8, Math.min(cropRect.w, cropRect.h) * 0.05);
+  const crossArm = Math.max(8, Math.min(previewViewBox.w, previewViewBox.h) * 0.05);
 
   const rgb = parseRgb(style.color);
   const rgbMargin = parseRgb(style.marginColor ?? "#e8e8e8");
@@ -273,26 +445,21 @@ export function BlockEditor({
         >
           <svg
             className="h-auto w-full max-h-[min(65vh,580px)]"
-            style={{ aspectRatio: `${cropRect.w} / ${cropRect.h}` }}
-            viewBox={`${cropRect.x} ${cropRect.y} ${cropRect.w} ${cropRect.h}`}
+            style={{ aspectRatio: `${previewViewBox.w} / ${previewViewBox.h}` }}
+            viewBox={`${previewViewBox.x} ${previewViewBox.y} ${previewViewBox.w} ${previewViewBox.h}`}
             preserveAspectRatio="xMidYMid meet"
           >
             <defs>
               <BlockRenderer.Definitions />
             </defs>
-            {/* 로컬 좌표 기준 path bbox 측정 (회전 그룹 밖 = path와 동일 좌표계) */}
-            <path
-              ref={measurePathRef}
-              data-editor-only="true"
-              d={pathD}
-              fill="none"
-              stroke="none"
-              opacity={0}
-              pointerEvents="none"
-              aria-hidden
-            />
-            <g transform={`rotate(${diskFaceAlignmentRotationDeg(sectorAngle)})`}>
-              <BlockRenderer pathD={pathD} style={style} />
+            <g
+              ref={blockWorldRef}
+              data-block-render-root
+              transform={`translate(${previewPanX} ${previewPanY})`}
+            >
+              <g transform={`rotate(${diskFaceAlignmentRotationDeg(sectorAngle)})`}>
+                <BlockRenderer pathD={pathD} style={style} />
+              </g>
             </g>
             {/* PNG와 동일한 최소 크롭 영역 — 다운로드 시 제거 */}
             <rect
@@ -315,43 +482,144 @@ export function BlockEditor({
               strokeLinecap="round"
             >
               <line
-                x1={cropCx - crossArm}
-                y1={cropCy}
-                x2={cropCx + crossArm}
-                y2={cropCy}
+                x1={crossCenter.cx - crossArm}
+                y1={crossCenter.cy}
+                x2={crossCenter.cx + crossArm}
+                y2={crossCenter.cy}
                 stroke="#ffffff"
                 strokeWidth={3}
                 opacity={0.95}
               />
               <line
-                x1={cropCx}
-                y1={cropCy - crossArm}
-                x2={cropCx}
-                y2={cropCy + crossArm}
+                x1={crossCenter.cx}
+                y1={crossCenter.cy - crossArm}
+                x2={crossCenter.cx}
+                y2={crossCenter.cy + crossArm}
                 stroke="#ffffff"
                 strokeWidth={3}
                 opacity={0.95}
               />
               <line
-                x1={cropCx - crossArm}
-                y1={cropCy}
-                x2={cropCx + crossArm}
-                y2={cropCy}
+                x1={crossCenter.cx - crossArm}
+                y1={crossCenter.cy}
+                x2={crossCenter.cx + crossArm}
+                y2={crossCenter.cy}
                 stroke="#1f2937"
                 strokeWidth={1}
                 opacity={0.9}
               />
               <line
-                x1={cropCx}
-                y1={cropCy - crossArm}
-                x2={cropCx}
-                y2={cropCy + crossArm}
+                x1={crossCenter.cx}
+                y1={crossCenter.cy - crossArm}
+                x2={crossCenter.cx}
+                y2={crossCenter.cy + crossArm}
                 stroke="#1f2937"
                 strokeWidth={1}
                 opacity={0.9}
               />
             </g>
           </svg>
+        </div>
+
+        {/* 미리보기 위치 이동 (세션 전용, 스타일 저장 제외) */}
+        <div className="mb-4 rounded-lg border border-gray-200 bg-gray-50 px-3 py-3 dark:border-gray-700 dark:bg-gray-800/50">
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+            <label className="block text-sm font-medium text-gray-800 dark:text-gray-100">
+              미리보기 위치 이동
+            </label>
+            <button
+              type="button"
+              onClick={() => {
+                setPreviewPanX(0);
+                setPreviewPanY(0);
+                savePanForBlock(blockId, { x: 0, y: 0 });
+              }}
+              className="rounded border border-gray-300 bg-white px-2 py-1 text-xs hover:bg-gray-100 dark:border-gray-600 dark:bg-gray-900 dark:hover:bg-gray-800"
+            >
+              위치 초기화
+            </button>
+          </div>
+
+          <div className="mb-3 flex flex-wrap items-center gap-3">
+            <span className="w-16 shrink-0 text-xs text-gray-600 dark:text-gray-300">좌우</span>
+            <span className="select-none text-xs text-gray-500" title="왼쪽">
+              ←
+            </span>
+            <input
+              type="range"
+              min={PREVIEW_PAN_X_MIN}
+              max={PREVIEW_PAN_X_MAX}
+              step={1}
+              value={previewPanX}
+              onChange={(e) => {
+                const nx = Number(e.target.value);
+                setPreviewPanX(nx);
+                persistPreviewPan(nx, previewPanY);
+              }}
+              className="h-2 min-w-[120px] flex-1 cursor-pointer accent-blue-600"
+              aria-label="미리보기 블록 좌우 위치"
+            />
+            <span className="select-none text-xs text-gray-500" title="오른쪽">
+              →
+            </span>
+            <input
+              type="number"
+              min={PREVIEW_PAN_X_MIN}
+              max={PREVIEW_PAN_X_MAX}
+              step={1}
+              value={previewPanX}
+              onChange={(e) => {
+                const nx = clampPanX(Number(e.target.value) || 0);
+                setPreviewPanX(nx);
+                persistPreviewPan(nx, previewPanY);
+              }}
+              className="w-20 rounded border border-gray-300 bg-white px-2 py-1 text-right text-sm tabular-nums dark:border-gray-600 dark:bg-gray-900"
+            />
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="w-16 shrink-0 text-xs text-gray-600 dark:text-gray-300">상하</span>
+            <span className="select-none text-xs text-gray-500" title="위 (SVG -Y)">
+              ↑
+            </span>
+            <input
+              type="range"
+              min={PREVIEW_PAN_Y_MIN}
+              max={PREVIEW_PAN_Y_MAX}
+              step={1}
+              value={previewPanY}
+              onChange={(e) => {
+                const ny = Number(e.target.value);
+                setPreviewPanY(ny);
+                persistPreviewPan(previewPanX, ny);
+              }}
+              className="h-2 min-w-[120px] flex-1 cursor-pointer accent-blue-600"
+              aria-label="미리보기 블록 상하 위치"
+            />
+            <span className="select-none text-xs text-gray-500" title="아래 (SVG +Y)">
+              ↓
+            </span>
+            <input
+              type="number"
+              min={PREVIEW_PAN_Y_MIN}
+              max={PREVIEW_PAN_Y_MAX}
+              step={1}
+              value={previewPanY}
+              onChange={(e) => {
+                const ny = clampPanY(Number(e.target.value) || 0);
+                setPreviewPanY(ny);
+                persistPreviewPan(previewPanX, ny);
+              }}
+              className="w-20 rounded border border-gray-300 bg-white px-2 py-1 text-right text-sm tabular-nums dark:border-gray-600 dark:bg-gray-900"
+            />
+            <span className="text-xs text-gray-500">px (SVG)</span>
+          </div>
+
+          <p className="mt-2 text-xs text-gray-500 dark:text-gray-400">
+            좌우: 음수 왼쪽 · 양수 오른쪽. 상하: 음수 위 · 양수 아래(SVG 좌표). 블록 스타일 「적용」과는 별도로, 링·섹터별 위치는 이 브라우저 로컬 저장소(
+            <code className="rounded bg-gray-200 px-0.5 dark:bg-gray-700">{BLOCK_PREVIEW_PAN_STORAGE_KEY}</code>
+            )에 저장됩니다(슬라이더·숫자 입력·위치 초기화 시). PNG 다운로드에는 이동 값이 반영됩니다.
+          </p>
         </div>
 
         {/* 색상 */}

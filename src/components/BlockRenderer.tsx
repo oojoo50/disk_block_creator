@@ -116,7 +116,9 @@ export function BlockRenderer({
       <g>
         {/* 기본 채우기 (패딩 시 축소, 글로우 시 그룹 필터) */}
         <g filter={s.effectGlow ? "url(#blockGlow)" : undefined}>
+          {/* 편집기 십자 정렬: 마진/섀도 레이어 제외한 본체 기하 중심 */}
           <path
+            data-block-bounds-primary
             d={pathD}
             fill={getBaseFill(s)}
             filter={contentFilter}
