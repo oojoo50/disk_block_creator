@@ -1,7 +1,13 @@
 "use client";
 
 import { useCallback, useMemo, useRef, useState } from "react";
-import { cornerRoundMaxForSector, roundedSectorPath, sectorBBox, sectorPath } from "@/utils/geometry";
+import {
+  cornerRoundMaxForSector,
+  diskFaceAlignmentRotationDeg,
+  roundedSectorPath,
+  sectorBBox,
+  sectorPath,
+} from "@/utils/geometry";
 import type { BlockId, BlockStyle, WoodTextureType } from "@/types/disk";
 import { BlockRenderer } from "./BlockRenderer";
 import { DEFAULT_BLOCK_STYLE } from "@/types/disk";
@@ -73,6 +79,8 @@ export function BlockEditor({
   const previewBox = useMemo(() => {
     const bbox = sectorBBox(innerR, outerR, startAngle, endAngle);
     let pad = PREVIEW_PAD;
+    // 면 기준 회전(-sectorAngle/2) 시 축 정렬 bbox가 살짝 부족할 수 있어 여유
+    pad += Math.ceil(outerR * Math.sin((sectorAngle / 2) * (Math.PI / 180)));
     if (style.effectGlow) pad += 6;
     if (style.effectDropShadow) pad += 8;
     if ((style.margin ?? 0) > 0) pad += style.margin! + 2;
@@ -82,7 +90,16 @@ export function BlockEditor({
     const h = bbox.height + pad * 2;
     const scale = PREVIEW_MAX / Math.max(w, h, 1);
     return { x, y, w, h, scale };
-  }, [innerR, outerR, startAngle, endAngle, style.effectGlow, style.effectDropShadow, style.margin]);
+  }, [
+    innerR,
+    outerR,
+    startAngle,
+    endAngle,
+    sectorAngle,
+    style.effectGlow,
+    style.effectDropShadow,
+    style.margin,
+  ]);
 
   const handleColorChange = useCallback((color: string) => {
     setStyle((s) => ({ ...s, color }));
@@ -222,7 +239,9 @@ export function BlockEditor({
             <defs>
               <BlockRenderer.Definitions />
             </defs>
-                    <BlockRenderer pathD={pathD} style={style} />
+            <g transform={`rotate(${diskFaceAlignmentRotationDeg(sectorAngle)})`}>
+              <BlockRenderer pathD={pathD} style={style} />
+            </g>
           </svg>
         </div>
 

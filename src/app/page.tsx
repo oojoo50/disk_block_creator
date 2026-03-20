@@ -1,10 +1,14 @@
 "use client";
 
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { DiskCanvas, type DiskBackground } from "@/components/DiskCanvas";
 import { BlockEditor } from "@/components/BlockEditor";
 import type { BlockId, BlockStyle } from "@/types/disk";
 import { DEFAULT_BLOCK_STYLE } from "@/types/disk";
+import {
+  loadBlockStylesFromLocalStorage,
+  saveBlockStylesToLocalStorage,
+} from "@/utils/blockStylesStorage";
 
 const MAX_R = 380;
 const MIN_START_PERCENT = 5;
@@ -27,6 +31,10 @@ export default function HomePage() {
   });
   const fileInputRef = useRef<HTMLInputElement>(null);
 
+  useEffect(() => {
+    setBlockStyles(loadBlockStylesFromLocalStorage());
+  }, []);
+
   const handleBlockClick = useCallback((id: BlockId) => {
     setEditingBlock(id);
   }, []);
@@ -35,6 +43,7 @@ export default function HomePage() {
     setBlockStyles((prev) => {
       const next = new Map(prev);
       next.set(blockKey(id.ringIndex, id.sectorIndex), style);
+      saveBlockStylesToLocalStorage(next);
       return next;
     });
     setEditingBlock(null);
@@ -226,6 +235,9 @@ export default function HomePage() {
 
         <p className="mb-4 text-center text-sm text-gray-600 dark:text-gray-400">
           블록을 클릭하여 편집하고, PNG로 다운로드하세요.
+          <span className="mt-1 block text-xs text-gray-500 dark:text-gray-500">
+            블록 편집 후 「적용」하면 스타일이 이 브라우저 로컬 저장소에 저장되고, 다음에 페이지를 열면 자동으로 불러옵니다.
+          </span>
         </p>
       </div>
 

@@ -18,6 +18,17 @@ export function polarToSvg(r: number, angleDeg: number): { x: number; y: number 
 }
 
 /**
+ * 원판을 "선 기준"(방사선이 각도 0, θ, 2θ…)이 아니라
+ * "면 기준"(각 섹터의 중앙이 동·서·남·북 0°, 90°, …에 오도록)으로 보이게 할 때
+ * 블록·눈금 전체에 걸 회전각(도). SVG `transform="rotate(...)"` — 원점은 원판 중심.
+ *
+ * 수학 각도: 0° = 오른쪽(동), 90° = 위(북) — `polarToSvg`와 동일.
+ */
+export function diskFaceAlignmentRotationDeg(sectorAngleDeg: number): number {
+  return -sectorAngleDeg / 2;
+}
+
+/**
  * 링 인덱스 ringIndex와 섹터 인덱스 sectorIndex에 해당하는
  * annulus sector(환형 부채꼴) SVG path 생성
  *
