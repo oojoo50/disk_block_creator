@@ -29,6 +29,156 @@ export function diskFaceAlignmentRotationDeg(sectorAngleDeg: number): number {
 }
 
 /**
+ * SVG `transform="rotate(deg)"` (원점 기준, deg는 도)와 동일하게 점을 회전합니다.
+ * SVG 2 / CSS: x' = cos(θ)x + sin(θ)y, y' = -sin(θ)x + cos(θ)y
+ */
+export function svgRotatePointDeg(
+  x: number,
+  y: number,
+  rotationDeg: number
+): { x: number; y: number } {
+  const r = (rotationDeg * Math.PI) / 180;
+  const c = Math.cos(r);
+  const s = Math.sin(r);
+  return {
+    x: x * c + y * s,
+    y: -x * s + y * c,
+  };
+}
+
+export type SvgBBox = { x: number; y: number; width: number; height: number };
+
+export type TightCropRect = { x: number; y: number; w: number; h: number };
+
+/**
+ * 블록 path의 축정렬 bbox(로컬 좌표)를 `rotationDeg`만큼 회전한 뒤,
+ * 회전된 도형을 감싸는 **최소 축정렬 사각형** viewBox를 구합니다.
+ * `pad`: 글로우/그림자/마진 등 필터로 튀어나올 수 있는 여유(사방 동일 패딩).
+ */
+export function computeTightCropViewBox(
+  bbox: SvgBBox,
+  rotationDeg: number,
+  pad: number
+): TightCropRect {
+  const xmin = bbox.x;
+  const ymin = bbox.y;
+  const xmax = bbox.x + bbox.width;
+  const ymax = bbox.y + bbox.height;
+  const corners: [number, number][] = [
+    [xmin, ymin],
+    [xmax, ymin],
+    [xmin, ymax],
+    [xmax, ymax],
+  ];
+  let minXp = Infinity;
+  let maxXp = -Infinity;
+  let minYp = Infinity;
+  let maxYp = -Infinity;
+  for (const [cx, cy] of corners) {
+    const p = svgRotatePointDeg(cx, cy, rotationDeg);
+    minXp = Math.min(minXp, p.x);
+    maxXp = Math.max(maxXp, p.x);
+    minYp = Math.min(minYp, p.y);
+    maxYp = Math.max(maxYp, p.y);
+  }
+  const p = Math.max(0, pad);
+  return {
+    x: minXp - p,
+    y: minYp - p,
+    w: maxXp - minXp + 2 * p,
+    h: maxYp - minYp + 2 * p,
+  };
+}
+
+/**
+ * 환형 부채꼴(반지름 r1~r2, 전개각 spanDeg) 면적 중심이 **각 이등분선 위**에서 원점에서 떨어진 거리.
+ * (inner+outer)/2 보다 바깥쪽(외호 쪽)에 있어, 십자 정렬 시 안쪽으로 치우침을 줄입니다.
+ *
+ * 대칭 부채꼴 [-β,β] 적분: r̄ = (2/3)·(r2³−r1³)/(r2²−r1²)·sin(β)/β , β = spanRad/2
+ */
+export function annularSectorCentroidRadius(
+  innerR: number,
+  outerR: number,
+  spanDeg: number
+): number {
+  const r1 = innerR;
+  const r2 = outerR;
+  if (!(r2 > r1) || !(r2 > 0)) return r1;
+  const spanRad = (spanDeg * Math.PI) / 180;
+  if (spanRad <= 0) return (r1 + r2) / 2;
+  const beta = spanRad / 2;
+  const sinOverBeta = beta < 1e-8 ? 1 : Math.sin(beta) / beta;
+  return (2 / 3) * ((r2 ** 3 - r1 ** 3) / (r2 ** 2 - r1 ** 2)) * sinOverBeta;
+}
+
+/**
+ * 환형 섹터의 **면적 중심**(로컬 좌표)을 `diskFaceAlignmentRotationDeg` 등과 동일한 회전으로
+ * 월드 좌표로 옮긴 점. 크롭·십자 정렬에 사용합니다.
+ */
+export function sectorVisualCenterWorld(
+  innerR: number,
+  outerR: number,
+  startAngleDeg: number,
+  endAngleDeg: number,
+  blockRotationDeg: number
+): { x: number; y: number } {
+  const midA = (startAngleDeg + endAngleDeg) / 2;
+  const spanDeg = endAngleDeg - startAngleDeg;
+  const rCentroid = annularSectorCentroidRadius(innerR, outerR, spanDeg);
+  const local = polarToSvg(rCentroid, midA);
+  return svgRotatePointDeg(local.x, local.y, blockRotationDeg);
+}
+
+/**
+ * `computeTightCropViewBox`가 감싸는 영역(패딩 포함)을 그대로 포함하면서,
+ * 축정렬 viewBox의 **중심**을 `centerWorld`에 두도록 대칭 확장합니다.
+ */
+export function computeTightCropViewBoxAroundCenter(
+  bbox: SvgBBox,
+  rotationDeg: number,
+  pad: number,
+  centerWorld: { x: number; y: number }
+): TightCropRect {
+  const xmin = bbox.x;
+  const ymin = bbox.y;
+  const xmax = bbox.x + bbox.width;
+  const ymax = bbox.y + bbox.height;
+  const corners: [number, number][] = [
+    [xmin, ymin],
+    [xmax, ymin],
+    [xmin, ymax],
+    [xmax, ymax],
+  ];
+  let minXp = Infinity;
+  let maxXp = -Infinity;
+  let minYp = Infinity;
+  let maxYp = -Infinity;
+  for (const [cx, cy] of corners) {
+    const rp = svgRotatePointDeg(cx, cy, rotationDeg);
+    minXp = Math.min(minXp, rp.x);
+    maxXp = Math.max(maxXp, rp.x);
+    minYp = Math.min(minYp, rp.y);
+    maxYp = Math.max(maxYp, rp.y);
+  }
+  const padPx = Math.max(0, pad);
+  const left = minXp - padPx;
+  const right = maxXp + padPx;
+  const top = minYp - padPx;
+  const bottom = maxYp + padPx;
+
+  const { x: cx, y: cy } = centerWorld;
+  const halfW = Math.max(cx - left, right - cx);
+  const halfH = Math.max(cy - top, bottom - cy);
+
+  return {
+    x: cx - halfW,
+    y: cy - halfH,
+    w: 2 * halfW,
+    h: 2 * halfH,
+  };
+}
+
+/**
  * 링 인덱스 ringIndex와 섹터 인덱스 sectorIndex에 해당하는
  * annulus sector(환형 부채꼴) SVG path 생성
  *

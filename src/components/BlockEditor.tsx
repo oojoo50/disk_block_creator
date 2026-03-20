@@ -1,19 +1,27 @@
 "use client";
 
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
+  computeTightCropViewBoxAroundCenter,
   cornerRoundMaxForSector,
   diskFaceAlignmentRotationDeg,
   roundedSectorPath,
   sectorBBox,
   sectorPath,
+  sectorVisualCenterWorld,
 } from "@/utils/geometry";
 import type { BlockId, BlockStyle, WoodTextureType } from "@/types/disk";
 import { BlockRenderer } from "./BlockRenderer";
 import { DEFAULT_BLOCK_STYLE } from "@/types/disk";
 
-const PREVIEW_PAD = 8;
-const PREVIEW_MAX = 320;
+/** PNG·미리보기에 포함될 필터(글로우·그림자·마진 확장) 여유 */
+function computeExportExtraRadius(style: BlockStyle): number {
+  let e = 2;
+  if (style.effectGlow) e += 6;
+  if (style.effectDropShadow) e += 12;
+  if ((style.margin ?? 0) > 0) e += style.margin!;
+  return e;
+}
 
 interface BlockEditorProps {
   blockId: BlockId;
@@ -76,21 +84,38 @@ export function BlockEditor({
     ? roundedSectorPath(innerR, outerR, startAngle, endAngle, effectiveCornerRound)
     : sectorPath(innerR, outerR, startAngle, endAngle);
 
-  const previewBox = useMemo(() => {
-    const bbox = sectorBBox(innerR, outerR, startAngle, endAngle);
-    let pad = PREVIEW_PAD;
-    // 면 기준 회전(-sectorAngle/2) 시 축 정렬 bbox가 살짝 부족할 수 있어 여유
-    pad += Math.ceil(outerR * Math.sin((sectorAngle / 2) * (Math.PI / 180)));
-    if (style.effectGlow) pad += 6;
-    if (style.effectDropShadow) pad += 8;
-    if ((style.margin ?? 0) > 0) pad += style.margin! + 2;
-    const x = bbox.x - pad;
-    const y = bbox.y - pad;
-    const w = bbox.width + pad * 2;
-    const h = bbox.height + pad * 2;
-    const scale = PREVIEW_MAX / Math.max(w, h, 1);
-    return { x, y, w, h, scale };
+  const measurePathRef = useRef<SVGPathElement | null>(null);
+  const [cropRect, setCropRect] = useState(() => {
+    const rot = diskFaceAlignmentRotationDeg(sectorAngle);
+    const center = sectorVisualCenterWorld(
+      innerR,
+      outerR,
+      startAngle,
+      endAngle,
+      rot
+    );
+    return computeTightCropViewBoxAroundCenter(
+      sectorBBox(innerR, outerR, startAngle, endAngle),
+      rot,
+      computeExportExtraRadius(style),
+      center
+    );
+  });
+
+  useLayoutEffect(() => {
+    const el = measurePathRef.current;
+    const rot = diskFaceAlignmentRotationDeg(sectorAngle);
+    const pad = computeExportExtraRadius(style);
+    const center = sectorVisualCenterWorld(innerR, outerR, startAngle, endAngle, rot);
+    const box = el
+      ? (() => {
+          const bb = el.getBBox();
+          return { x: bb.x, y: bb.y, width: bb.width, height: bb.height };
+        })()
+      : sectorBBox(innerR, outerR, startAngle, endAngle);
+    setCropRect(computeTightCropViewBoxAroundCenter(box, rot, pad, center));
   }, [
+    pathD,
     innerR,
     outerR,
     startAngle,
@@ -136,22 +161,21 @@ export function BlockEditor({
     const bbox = tempPath.getBBox();
     document.body.removeChild(tempSvg);
 
-    let pad = 2;
-    if (style.effectGlow) pad += 6;
-    if (style.effectDropShadow) pad += 10;
-    if ((style.margin ?? 0) > 0) pad += style.margin! + 4;
-    const x = bbox.x - pad;
-    const y = bbox.y - pad;
-    const w = bbox.width + pad * 2;
-    const h = bbox.height + pad * 2;
+    const rot = diskFaceAlignmentRotationDeg(sectorAngle);
+    const extra = computeExportExtraRadius(style);
+    const center = sectorVisualCenterWorld(innerR, outerR, startAngle, endAngle, rot);
+    const { x, y, w, h } = computeTightCropViewBoxAroundCenter(
+      { x: bbox.x, y: bbox.y, width: bbox.width, height: bbox.height },
+      rot,
+      extra,
+      center
+    );
 
     const clone = svgEl.cloneNode(true) as SVGElement;
+    clone.querySelectorAll('[data-editor-only="true"]').forEach((el) => el.remove());
     clone.setAttribute("viewBox", `${x} ${y} ${w} ${h}`);
-    const scaledG = clone.querySelector('g[transform*="scale"]');
-    if (scaledG) scaledG.removeAttribute("transform");
-    const scale = Math.max(1, 512 / Math.max(w, h));
-    const outW = Math.ceil(w * scale);
-    const outH = Math.ceil(h * scale);
+    const outW = Math.ceil(w);
+    const outH = Math.ceil(h);
     clone.setAttribute("width", String(outW));
     clone.setAttribute("height", String(outH));
 
@@ -182,7 +206,23 @@ export function BlockEditor({
     a.href = pngUrl;
     a.download = `block-r${blockId.ringIndex}-s${blockId.sectorIndex}.png`;
     a.click();
-  }, [blockId, pathD, style.effectGlow, style.effectDropShadow, style.margin]);
+  }, [
+    blockId,
+    pathD,
+    sectorAngle,
+    innerR,
+    outerR,
+    startAngle,
+    endAngle,
+    style.effectGlow,
+    style.effectDropShadow,
+    style.margin,
+  ]);
+
+  /** 크롭 영역 중심 — 편집용 십자(다운로드 PNG에는 미포함) */
+  const cropCx = cropRect.x + cropRect.w / 2;
+  const cropCy = cropRect.y + cropRect.h / 2;
+  const crossArm = Math.max(8, Math.min(cropRect.w, cropRect.h) * 0.05);
 
   const rgb = parseRgb(style.color);
   const rgbMargin = parseRgb(style.marginColor ?? "#e8e8e8");
@@ -229,18 +269,87 @@ export function BlockEditor({
         {/* 블록 미리보기 - 바운딩 박스 기준 크기 */}
         <div
           ref={previewRef}
-          className="mb-6 flex justify-center rounded-lg bg-[linear-gradient(45deg,#808080_25%,transparent_25%),linear-gradient(-45deg,#808080_25%,transparent_25%),linear-gradient(45deg,transparent_75%,#808080_75%),linear-gradient(-45deg,transparent_75%,#808080_75%)] bg-[length:20px_20px] bg-[position:0_0,0_10px,10px_-10px,-10px_0px] bg-[#c0c0c0] p-4"
+          className="mb-6 flex w-full justify-center rounded-lg bg-[linear-gradient(45deg,#808080_25%,transparent_25%),linear-gradient(-45deg,#808080_25%,transparent_25%),linear-gradient(45deg,transparent_75%,#808080_75%),linear-gradient(-45deg,transparent_75%,#808080_75%)] bg-[length:20px_20px] bg-[position:0_0,0_10px,10px_-10px,-10px_0px] bg-[#c0c0c0] p-4"
         >
           <svg
-            width={previewBox.w * previewBox.scale}
-            height={previewBox.h * previewBox.scale}
-            viewBox={`${previewBox.x} ${previewBox.y} ${previewBox.w} ${previewBox.h}`}
+            className="h-auto w-full max-h-[min(65vh,580px)]"
+            style={{ aspectRatio: `${cropRect.w} / ${cropRect.h}` }}
+            viewBox={`${cropRect.x} ${cropRect.y} ${cropRect.w} ${cropRect.h}`}
+            preserveAspectRatio="xMidYMid meet"
           >
             <defs>
               <BlockRenderer.Definitions />
             </defs>
+            {/* 로컬 좌표 기준 path bbox 측정 (회전 그룹 밖 = path와 동일 좌표계) */}
+            <path
+              ref={measurePathRef}
+              data-editor-only="true"
+              d={pathD}
+              fill="none"
+              stroke="none"
+              opacity={0}
+              pointerEvents="none"
+              aria-hidden
+            />
             <g transform={`rotate(${diskFaceAlignmentRotationDeg(sectorAngle)})`}>
               <BlockRenderer pathD={pathD} style={style} />
+            </g>
+            {/* PNG와 동일한 최소 크롭 영역 — 다운로드 시 제거 */}
+            <rect
+              data-editor-only="true"
+              x={cropRect.x}
+              y={cropRect.y}
+              width={cropRect.w}
+              height={cropRect.h}
+              fill="none"
+              stroke="#2563eb"
+              strokeWidth={1}
+              strokeDasharray="6 4"
+              opacity={0.9}
+              pointerEvents="none"
+            />
+            {/* 크롭 중심 십자 — 다운로드 시 제거 */}
+            <g
+              data-editor-only="true"
+              pointerEvents="none"
+              strokeLinecap="round"
+            >
+              <line
+                x1={cropCx - crossArm}
+                y1={cropCy}
+                x2={cropCx + crossArm}
+                y2={cropCy}
+                stroke="#ffffff"
+                strokeWidth={3}
+                opacity={0.95}
+              />
+              <line
+                x1={cropCx}
+                y1={cropCy - crossArm}
+                x2={cropCx}
+                y2={cropCy + crossArm}
+                stroke="#ffffff"
+                strokeWidth={3}
+                opacity={0.95}
+              />
+              <line
+                x1={cropCx - crossArm}
+                y1={cropCy}
+                x2={cropCx + crossArm}
+                y2={cropCy}
+                stroke="#1f2937"
+                strokeWidth={1}
+                opacity={0.9}
+              />
+              <line
+                x1={cropCx}
+                y1={cropCy - crossArm}
+                x2={cropCx}
+                y2={cropCy + crossArm}
+                stroke="#1f2937"
+                strokeWidth={1}
+                opacity={0.9}
+              />
             </g>
           </svg>
         </div>
